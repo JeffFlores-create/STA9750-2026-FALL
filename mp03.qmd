@@ -1260,7 +1260,7 @@ girafe(
 
 To calculate population density, I used the 2024 ACS 5-Year Estimates to obtain the total population of each NTA and divided it by the NTA's geographic area in square kilometers. This gives the number of residents per square kilometer. It is important to note that the geographic area includes the full NTA boundaries, which may contain bodies of water.  The darker teal areas represent neighborhoods with lower population densities, while the lighter areas represent higher densities. Based on the map we can see that parts of Manhattan & the Bronx have some of the highest population densities, while Staten Island, Queens, and Brooklyn have lower densities.
 
-
+### NYC Residents Living in Commercial Neighborhoods
 ```{r}
 #| label: commercial neighborhoods
 #| message: false
