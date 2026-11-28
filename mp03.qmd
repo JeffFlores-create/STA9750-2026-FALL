@@ -940,27 +940,30 @@ HOUSING_POPULATION <- TRACT_DENSITY |>
 P1 <- ggplot(
   HOUSING_POPULATION,
   aes(x = residential_units, y = population)
-) +
-  geom_point(alpha = 0.4, color = "#278B83") +
-  labs(
-    title = "Population vs. Residential Units",
-    x = "Number of Residential Units",
-    y = "Total Population"
-  ) +
+) +geom_point_interactive(
+  aes(
+    data_id = GEOID,
+    tooltip = paste0(
+      NAME,
+      "\nPopulation: ", scales::comma(population),
+      "\nResidential Units: ", scales::comma(residential_units)
+    )))+
   theme_bw()
 
 # Population vs. Residential Floor Area
 P2 <- ggplot(
   HOUSING_POPULATION,
   aes(x = residential_area, y = population)
-) +
-  geom_point(alpha = 0.4, color = "#D58A37") +
-  scale_x_continuous(labels = scales::label_comma()) +
-  labs(
-    title = "Population vs. Residential Floor Area",
-    x = "Residential Floor Area (sq. ft.)",
-    y = "Total Population"
-  ) +
+) + geom_point_interactive(
+  aes(
+    data_id = GEOID,
+    tooltip = paste0(
+      NAME,
+      "\nPopulation: ", scales::comma(population),
+      "\nResidential Area: ",
+      scales::comma(residential_area), " sq. ft."
+    )
+  )) +
   theme_bw()
 
 P1_SMOOTH <- P1 +
@@ -1009,7 +1012,20 @@ PLOT_THEME <- theme(
   axis.text = element_text(color = "#45635F")
 )
 
-P1_SMOOTH + P2_SMOOTH & PLOT_THEME
+girafe(
+  ggobj = (P1_SMOOTH + P2_SMOOTH) & PLOT_THEME,
+  width_svg = 13,
+  height_svg = 6,
+  options = list(
+    opts_sizing(rescale = TRUE),
+    opts_hover(
+      css = "fill: #FFD166; stroke: #173F39; stroke-width: 2px;"
+    ),
+    opts_tooltip(
+      css = "background-color: #173F39; color: white; padding: 10px; border-radius: 6px;"
+    )
+  )
+)
 
 ```
 
@@ -1399,8 +1415,8 @@ I defined a primarily commercial NTA as one where office space accounts for more
 
 ## Mexican Americans: From the Southwest to New York City
 
+Mexican communities can be found throughout the country, especially in the Southwest. The reason for this is that Mexican communities were already in parts of the Southwest before these territories became part of the United States following the [Treaty of Guadalupe Hidalgo in 1848](https://www.loc.gov/classroom-materials/immigration/mexican/becoming-part-of-the-united-states). Over time, Mexican migration expanded into other regions due to employment opportunities. In New York City, [Mexican communities grew significantly during the late 20th century](https://www.tc.columbia.edu/articles/2003/october/mexicans-are-now-new-york-citys-fastest-growing-ethnic-grou/). With the help of the 2024 ACS 5-Year Estimates, I will start by exploring the distribution of Mexican residents across NYC before moving on to the United States as a whole
 
-Mexican communities can be found throughout the country, especially in the Southwest. Overtime, these communites  have expanded into other regions, including here in New York City. With the help of the 2024 ACS 5-Year Estimates,  I will start by exploring the spread of these Mexican residents across NYC then move onto the United States, highlighting neighborhoods and metropolitan areas with the largest populations and highest percentages.
 
 ### Mexican Communities Across NYC
 
