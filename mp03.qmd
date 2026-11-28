@@ -1,0 +1,1738 @@
+---
+title: "Where My People At"
+author: "Jeffrey Flores"
+date: "11-28-2026"
+code-fold: true
+code-summary: "Show Code"
+toc: true
+toc-location: right
+toc-depth: 2
+toc-title: "On This Page"
+---
+
+## Introduction
+
+The United States is home to many different ethnic communities, each with its own history. For this project, I chose to focus on people of Mexican origin and explore where these communities are concentrated across New York City and the United States. Using data from the 2024 American Community Survey, I examine Mexican populations by looking at neighborhoods in NYC and metropolitan areas across the U.S.  For New York City, I use census tracts and Neighborhood Tabulation Areas (NTAs) to identify neighborhoods with larger Mexican populations, while nationally, I compare metropolitan areas based on their Mexican population counts and percentages. This project aims to show how Mexican communities are distributed geographically.
+
+## Data Acquisition and Preparation
+### National Population Data
+```{r}
+#| label: national population
+#| output: false
+library(tidyverse)
+library(tidycensus)
+library(sf)
+library(gt)
+library(httr2)
+library(jsonlite)
+library(ggiraph)
+
+dir.create("data/mp03",
+           recursive = TRUE,
+           showWarnings = FALSE)
+
+
+if (!file.exists("data/mp03/mexican_cbsa.csv")) {
+
+  MEXICAN_CBSA <- get_acs(
+    geography = "cbsa",
+    variables = c(
+      mexican = "B03001_004",
+      total = "B01003_001"
+    ),
+    year = 2024,
+    survey = "acs5"
+  )
+
+  write_csv(MEXICAN_CBSA, "data/mp03/mexican_cbsa.csv")
+
+} else {
+
+  MEXICAN_CBSA <- read_csv(
+    "data/mp03/mexican_cbsa.csv",
+    show_col_types = FALSE
+  )
+
+}
+
+MEXICAN_CBSA_CLEAN <- MEXICAN_CBSA |>
+  select(-moe) |>
+  pivot_wider(
+    names_from = variable,
+    values_from = estimate
+  ) |>
+  mutate(
+    mexican_pct = if_else(
+      total > 0,
+      100 * mexican / total,
+      NA_real_
+    )
+  )
+```
+### NYC Census Tract Data
+
+```{r}
+#| label: nyc-tracts
+#| output: false
+#| cache: true
+
+if (!file.exists("data/mp03/mexican_nyc_tracts.gpkg")) {
+
+  MEXICAN_NYC <- get_acs(
+    geography = "tract",
+    variables = c(
+      mexican = "B03001_004",
+      total = "B01003_001"
+    ),
+    state = "NY",
+    county = c(
+      "Bronx",
+      "Kings",
+      "New York",
+      "Queens",
+      "Richmond"
+    ),
+    year = 2024,
+    survey = "acs5",
+    geometry = TRUE
+  )
+
+  st_write(
+    MEXICAN_NYC,
+    "data/mp03/mexican_nyc_tracts.gpkg",
+    quiet = TRUE
+  )
+
+} else {
+
+  MEXICAN_NYC <- st_read(
+    "data/mp03/mexican_nyc_tracts.gpkg",
+    quiet = TRUE
+  )
+
+}
+
+NYC_TRACT_DATA <- MEXICAN_NYC |>
+  select(-moe) |>
+  pivot_wider(
+    names_from = variable,
+    values_from = estimate
+  ) |>
+  mutate(
+    mexican_pct = if_else(
+      total > 0,
+      100 * mexican / total,
+      NA_real_
+    )
+  )
+```
+### NYC Neighborhood Boundaries
+
+```{r}
+#| label: nyc-neighborhoods
+#| output: false
+#| cache: true
+load_nyc_nta <- function() {
+
+  dir.create(
+    "data/mp03",
+    recursive = TRUE,
+    showWarnings = FALSE
+  )
+
+  zip_path <- "data/mp03/nyc_nta.zip"
+  unzip_path <- "data/mp03/nyc_nta"
+
+  if (!file.exists(zip_path)) {
+
+    url <- paste0(
+      "https://data.cityofnewyork.us/api/geospatial/",
+      "9nt8-h7nd?method=export&format=Shapefile"
+    )
+
+    download.file(
+      url,
+      destfile = zip_path,
+      mode = "wb"
+    )
+  }
+
+  shp_file <- list.files(
+    unzip_path,
+    pattern = "\\.shp$",
+    full.names = TRUE,
+    recursive = TRUE
+  )
+
+  if (length(shp_file) == 0) {
+
+    dir.create(
+      unzip_path,
+      recursive = TRUE,
+      showWarnings = FALSE
+    )
+
+    unzip(zip_path, exdir = unzip_path)
+
+    shp_file <- list.files(
+      unzip_path,
+      pattern = "\\.shp$",
+      full.names = TRUE,
+      recursive = TRUE
+    )
+  }
+
+  NYC_NTA <- st_read(shp_file[1], quiet = TRUE)
+
+  NYC_NTA <- NYC_NTA |>
+    select(
+      any_of(c(
+        "nta2020",
+        "ntaname",
+        "boroname"
+      )),
+      geometry
+    )
+
+  return(NYC_NTA)
+}
+
+NYC_NTA <- load_nyc_nta()
+```
+### NYC Neighborhood Population Aggregation
+
+
+```{r}
+#| label: nta-aggregation
+#| output: false
+#| cache: true
+
+NYC_NTA <- st_transform(
+  NYC_NTA,
+  st_crs(NYC_TRACT_DATA)
+)
+
+
+TRACT_NTA <- NYC_TRACT_DATA |>
+  st_join(
+    NYC_NTA |> select(nta2020),
+    join = st_intersects,
+    largest = TRUE,
+    left = TRUE
+  )
+
+
+NTA_POPULATION <- TRACT_NTA |>
+  st_drop_geometry() |>
+  filter(!is.na(nta2020)) |>
+  group_by(nta2020) |>
+  summarise(
+    total = sum(total, na.rm = TRUE),
+    mexican = sum(mexican, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    mexican_pct = if_else(
+      total > 0,
+      100 * mexican / total,
+      NA_real_
+    )
+  )
+
+
+NYC_NTA_FINAL <- NYC_NTA |>
+  left_join(
+    NTA_POPULATION,
+    by = "nta2020"
+  )
+
+
+NYC_NTA_RESIDENTIAL <- NYC_NTA_FINAL |>
+  filter(
+    !is.na(total),
+    total > 0
+  )
+```
+### NYC PLUTO Data
+```{r}
+#| cache: true
+load_pluto <- function() {
+  
+  dir.create("data/mp03",
+             showWarnings = FALSE,
+             recursive = TRUE)
+  
+  FILE_PATH <- "data/mp03/pluto.csv"
+  
+  if (file.exists(FILE_PATH)) {
+    return(read_csv(
+      FILE_PATH,
+      show_col_types = FALSE,
+      col_types = cols(.default = col_character())
+    ))
+  }
+  
+  ENDPOINT <- "https://data.cityofnewyork.us/resource/64uk-42ks.json"
+  
+  BATCH_SIZE <- 20000
+  OFFSET <- 0
+  END_OF_EXPORT <- FALSE
+  ALL_DATA <- list()
+  
+  while (!END_OF_EXPORT) {
+    
+    cat("Requesting items", OFFSET,
+        "to", OFFSET + BATCH_SIZE, "\n")
+    
+    req <- request(ENDPOINT) |>
+      req_url_query(
+        `$select` = paste(
+          c("bbl", "borough", "bct2020",
+            "officearea", "resarea", "unitsres",
+            "numfloors", "landuse"),
+          collapse = ","
+        ),
+        `$limit` = BATCH_SIZE,
+        `$offset` = OFFSET,
+        `$order` = "bbl"
+      )
+    
+    resp <- req_perform(req)
+    
+    batch_data <- fromJSON(
+      resp_body_string(resp)
+    )
+    
+    ALL_DATA <- c(ALL_DATA, list(batch_data))
+    
+    if (NROW(batch_data) != BATCH_SIZE) {
+      
+      END_OF_EXPORT <- TRUE
+      
+      cat("End of Data Export Reached\n")
+      
+    } else {
+      
+      OFFSET <- OFFSET + BATCH_SIZE
+      
+    }
+  }
+  
+  ALL_DATA <- bind_rows(ALL_DATA)
+
+  write_csv(ALL_DATA, FILE_PATH)
+  
+  return(ALL_DATA)
+}
+
+PLUTO <- load_pluto()
+
+PLUTO <- PLUTO |>
+  mutate(
+    across(
+      c(officearea, resarea, unitsres, numfloors),
+      as.numeric
+    )
+  )
+```
+## Exploratory Data Analysis
+
+### Office Floor Area Across NYC
+```{r}
+#| label: office area
+OFFICE_TRACTS <- PLUTO |>
+  filter(!is.na(bct2020), bct2020 != "") |>
+  group_by(bct2020) |>
+  summarise(
+    total_office_area = sum(officearea, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  arrange(desc(total_office_area))
+
+```
+Census tract, `r OFFICE_TRACTS$bct2020[1]` , has the most office floor area in NYC at `r scales::comma(OFFICE_TRACTS$total_office_area[1])` squre feet.
+
+### Residential Units Across NYC Neighborhoods
+
+```{r}
+#| label: residential units
+#| output: false
+
+# Convert PLUTO's census tract codes to Census GEOIDs
+PLUTO_TRACTS <- PLUTO |>
+  mutate(
+    GEOID = case_when(
+      str_starts(bct2020, "1") ~ str_replace(bct2020, "^1", "36061"),
+      str_starts(bct2020, "2") ~ str_replace(bct2020, "^2", "36005"),
+      str_starts(bct2020, "3") ~ str_replace(bct2020, "^3", "36047"),
+      str_starts(bct2020, "4") ~ str_replace(bct2020, "^4", "36081"),
+      str_starts(bct2020, "5") ~ str_replace(bct2020, "^5", "36085"),
+      TRUE ~ NA_character_
+    ),
+    # Exclude invalid or missing census tract codes
+    GEOID = if_else(
+      str_detect(bct2020, "^[1-5][0-9]{6}$"),
+      GEOID,
+      NA_character_
+    )
+  )
+
+TRACT_LOOKUP <- TRACT_NTA |>
+  st_drop_geometry() |>
+  distinct(GEOID, nta2020)
+
+PLUTO_NTA <- PLUTO_TRACTS |>
+  left_join(TRACT_LOOKUP, by = "GEOID")
+
+
+# Calculate total residential units for each NTA
+RESIDENTIAL_NTA <- PLUTO_NTA |>
+  filter(!is.na(nta2020)) |>
+  group_by(nta2020) |>
+  summarise(
+    residential_units = sum(unitsres, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  
+  left_join(
+    NYC_NTA |>
+      st_drop_geometry() |>
+      select(nta2020, ntaname, boroname),
+    by = "nta2020"
+  ) |>
+  arrange(desc(residential_units))
+```
+
+The NYC neighborhood with the most residential units is `r RESIDENTIAL_NTA$ntaname[1]`, located in `r RESIDENTIAL_NTA$boroname[1]`, with a total of `r scales::comma(RESIDENTIAL_NTA$residential_units[1])` residential units.
+
+### Population Density Across NYC Census Tracts
+
+#### Population per Residential Square Foot
+```{r}
+#| label: density table style
+#| include: false
+
+STYLE_DENSITY_TABLE <- function(tbl) {
+  tbl |>
+    opt_row_striping() |>
+    tab_style(
+      style = list(
+        cell_fill(color = "#0B5D5B"),
+        cell_text(color = "white", weight = "bold")
+      ),
+      locations = cells_title(groups = "title")
+    ) |>
+    tab_style(
+      style = list(
+        cell_fill(color = "#138A87"),
+        cell_text(color = "white", weight = "bold")
+      ),
+      locations = cells_column_labels(everything())
+    ) |>
+    tab_style(
+      style = list(
+        cell_fill(color = "#D9F0EB"),
+        cell_text(color = "#174D49", weight = "bold")
+      ),
+      locations = cells_body(rows = 1)
+    ) |>
+    tab_options(
+  table.width = pct(100),
+  table.background.color = "#FFFFFF",
+  row.striping.background_color = "#F3F5F5",
+  table_body.hlines.color = "#D6D6D6",
+  table.border.top.color = "#0B5D5B",
+  table.border.bottom.color = "#0B5D5B",
+  column_labels.border.bottom.color = "#0B5D5B"
+)
+}
+
+
+```
+
+```{r}
+#| label: density area table
+
+TRACT_HOUSING <- PLUTO_TRACTS |>
+  filter(!is.na(GEOID)) |>
+  group_by(GEOID) |>
+  summarise(
+    residential_area = sum(resarea, na.rm = TRUE),
+    residential_units = sum(unitsres, na.rm = TRUE),
+    .groups = "drop"
+  )
+TRACT_DENSITY <- NYC_TRACT_DATA |>
+  st_drop_geometry() |>
+  select(GEOID, NAME, total) |>
+  inner_join(TRACT_HOUSING, by = "GEOID") |>
+  mutate(
+    density_area = if_else(
+      residential_area > 0,
+      total / residential_area,
+      NA_real_
+    ),
+    density_units = if_else(
+      residential_units > 0,
+      total / residential_units,
+      NA_real_
+    )
+  )
+
+TOP_AREA <- TRACT_DENSITY |>
+  filter(!is.na(density_area)) |>
+  slice_max(density_area, n = 5, with_ties = FALSE) |>
+  arrange(desc(density_area)) |>
+  mutate(rank = row_number())
+
+TOP_AREA |>
+  select(rank, NAME, total, residential_area, density_area) |>
+  gt() |>
+  cols_label(
+    rank = "Rank",
+    NAME = "Census Tract",
+    total = "Population",
+    residential_area = "Residential Area (sq. ft.)",
+    density_area = "Population / Sq. Ft."
+  ) |>
+  fmt_number(
+    columns = c(total, residential_area),
+    decimals = 0
+  ) |>
+  fmt_number(
+    columns = density_area,
+    decimals = 5
+  ) |>
+  tab_header(
+    title = "NYC Top 5 Census Tracts with the Highest Population Density per Square Foot"
+  ) |>
+  tab_source_note(
+    source_note = "Sources: 2024 ACS 5-Year Estimates and NYC PLUTO"
+  ) |>
+  tab_options(
+    table.font.size = px(12),
+    heading.title.font.size = px(18),
+    table.width = pct(100)) |>
+      STYLE_DENSITY_TABLE()
+  
+```
+
+
+
+
+
+
+
+#### Population per Residential Unit
+
+```{r}
+#| label: density unit table
+
+TOP_UNITS <- TRACT_DENSITY |>
+  filter(!is.na(density_units)) |>
+  slice_max(density_units, n = 5, with_ties = FALSE) |>
+  arrange(desc(density_units)) |>
+  mutate(rank = row_number())
+
+TOP_UNITS |>
+  select(rank, NAME, total, residential_units, density_units) |>
+  gt() |>
+  cols_label(
+    rank = "Rank",
+    NAME = "Census Tract",
+    total = "Population",
+    residential_units = "Residential Units",
+    density_units = "People / Unit"
+  ) |>
+  fmt_number(
+    columns = c(total, residential_units),
+    decimals = 0
+  ) |>
+  fmt_number(
+    columns = density_units,
+    decimals = 2
+  ) |>
+  tab_header(
+    title = "NYC TOP 5 Census Tracts with the Highest Population per Residential Unit"
+  ) |>
+  tab_source_note(
+    source_note = "Sources: 2024 ACS 5-Year Estimates and NYC PLUTO"
+  ) |>
+  tab_options(
+    table.font.size = px(12),
+    heading.title.font.size = px(18),
+    table.width = pct(100)
+  )|>
+    STYLE_DENSITY_TABLE()
+```
+Based on the 2024 ACS 5-Year Estimates and NYC PLUTO data, Census Tract 18.01 in Kings County (Brooklyn) has the highest calculated population density under both per square foot and residential units. The tract has a population of 1,588 residents and 6,709 square feet of residential area which equates to 0.23670 residents per square foot. When it comes to population density by residential units, the county has 794 residents per unit, which is based on only two recorded units. It's important to note that the 794 residents per unit is most  likely due to missing properties by PLUTO or missing population information from some of the units.
+
+### Metropolitan Areas with the Highest Mexican Population Share
+
+```{r}
+#| label: mexican metro interactive
+#| fig-width: 10
+#| fig-height: 5.5
+
+TOP_MEXICAN_METROS <- MEXICAN_CBSA_CLEAN |>
+  filter(
+    str_detect(NAME, "Metro Area"),
+    !str_detect(NAME, "New York-Newark-Jersey City")
+  ) |>
+  slice_max(mexican_pct, n = 5, with_ties = FALSE) |>
+  mutate(
+    metro_name = str_remove(NAME, " Metro Area$"),
+    tooltip = paste0(
+      metro_name,
+      "\nMexican Population: ", scales::comma(mexican),
+      "\nTotal Population: ", scales::comma(total),
+      "\nMexican Share: ", round(mexican_pct, 1), "%"
+    )
+  )
+
+METRO_PLOT <- ggplot(
+  TOP_MEXICAN_METROS,
+  aes(
+    x = mexican_pct,
+    y = reorder(metro_name, mexican_pct),
+    fill = metro_name
+  )
+) +
+  geom_col_interactive(
+    aes(
+      tooltip = tooltip,
+      data_id = GEOID
+    ),
+    width = 0.65
+  ) +
+  geom_text(
+    aes(label = paste0(round(mexican_pct, 1), "%")),
+    hjust = -0.15,
+    size = 3.7
+  ) +
+  scale_fill_manual(
+    values = c(
+      "#16865D",
+      "#269E9A",
+      "#E3AD43",
+      "#D97B48",
+      "#B75A75"
+    ),
+    guide = "none"
+  ) +
+  scale_x_continuous(
+    breaks = seq(0, 100, 20),
+    labels = scales::label_percent(scale = 1)
+  ) +
+  coord_cartesian(xlim = c(0, 108), clip = "off") +
+  labs(
+    title = "Top 5 Metros by Mexican Population Share",
+    subtitle = "U.S. metropolitan areas outside New York City",
+    x = "Mexican Population (%)",
+    y = NULL,
+    caption = "Source: 2024 ACS 5-Year Estimates"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+  plot.background = element_rect(
+    fill = "#FFF8EF"
+  ),
+  panel.background = element_rect(
+    fill = "#FFF8EF"
+  ),
+
+  plot.title = element_text(
+    face = "bold",
+    size = 15
+  ),
+  plot.subtitle = element_text(
+    size = 11
+  ),
+  panel.grid.major.y = element_blank(),
+  panel.grid.minor = element_blank(),
+  panel.grid.major.x = element_line(
+    color = "#56766B",
+    linewidth = 0.12
+  ),
+
+  axis.text.y = element_text(
+    size = 10
+  ),
+
+  legend.position = "none",
+
+  plot.caption = element_text(
+    hjust = 0
+  ),
+
+  plot.margin = margin(
+    15, 25, 15, 15
+  )
+)
+
+
+girafe(
+  ggobj = METRO_PLOT,
+  width_svg = 10,
+  height_svg = 5.5,
+  options = list(
+    opts_sizing(rescale = TRUE),
+    opts_hover(
+      css = "stroke: #222222; stroke-width: 2px; opacity: 0.8;"
+    ),
+    opts_tooltip(
+      css = paste0(
+        "background-color: #173F39;",
+        "color: white;",
+        "padding: 12px;",
+        "border-radius: 8px;",
+        "font-size: 13px;"
+      )
+    ),
+    opts_toolbar(saveaspng = TRUE)
+  )
+)
+```
+
+As we can see from the bar graph above, Eagle Pass, Texas, has the highest share of Mexican residents among U.S. metropolitan areas outside New York City, at approximately 91.2%. It is followed by Laredo at 89.9% , McAllen Edinburg Mission at 87.3%, Brownsville Harlingen at 83.7%, and El Centro, California at 82.9%. These rankings are based on population percentages rather than the total number of Mexican residents in a specific area.
+
+
+### Distribution of Laredo,Texas Population
+```{r}
+#| label: laredo distribution
+#| message: false
+#| warning: false
+
+# Download ACS population data
+LAREDO_DATA <- get_acs(
+  geography = "place",
+  state = "TX",
+  year = 2024,
+  survey = "acs5",
+  variables = c(
+    total = "B03001_001",
+    non_hispanic = "B03001_002",
+    mexican = "B03001_004",
+    puerto_rican = "B03001_005",
+    cuban = "B03001_006",
+    dominican = "B03001_007",
+    central_american = "B03001_008",
+    south_american = "B03001_016",
+    other_hispanic = "B03001_027",
+    white = "B03002_003",
+    black = "B03002_004",
+    asian = "B03002_006"
+  )
+) |>
+  filter(NAME == "Laredo city, Texas") |>
+  select(-moe) |>
+  pivot_wider(
+    names_from = variable,
+    values_from = estimate
+  )
+
+# Remaining non-Hispanic racial groups
+LAREDO_DATA <- LAREDO_DATA |>
+  mutate(
+    other_non_hispanic = non_hispanic - white - black - asian
+  )
+
+LAREDO_DISTRIBUTION <- LAREDO_DATA |>
+  select(
+    mexican,
+    puerto_rican,
+    cuban,
+    dominican,
+    central_american,
+    south_american,
+    other_hispanic,
+    white,
+    black,
+    asian,
+    other_non_hispanic
+  ) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "group",
+    values_to = "population"
+  ) |>
+  mutate(
+    percentage = 100 * population / LAREDO_DATA$total[1],
+    group = recode(
+      group,
+      mexican = "Mexican",
+      puerto_rican = "Puerto Rican",
+      cuban = "Cuban",
+      dominican = "Dominican",
+      central_american = "Central American",
+      south_american = "South American",
+      other_hispanic = "Other Hispanic or Latino",
+      white = "White",
+      black = "Black",
+      asian = "Asian",
+      other_non_hispanic = "Other Racial Groups"
+    )
+  ) |>
+  arrange(desc(percentage))
+
+LAREDO_DISTRIBUTION |>
+  gt() |>
+  cols_label(
+    group = "Population Group",
+    population = "Population",
+    percentage = "Percentage (%)"
+  ) |>
+  fmt_number(
+    columns = population,
+    decimals = 0
+  ) |>
+  fmt_number(
+    columns = percentage,
+    decimals = 2
+  ) |>
+  tab_header(
+    title = "Population Distribution in Laredo, Texas"
+  ) |>
+  cols_align(
+    align = "left",
+    columns = group
+  ) |>
+  cols_align(
+    align = "center",
+    columns = c(population, percentage)
+  ) |>
+  opt_row_striping() |>
+
+  tab_style(
+    style = list(
+      cell_fill(color = "#0B5D5B"),
+      cell_text(color = "white", weight = "bold", size = px(16))
+    ),
+    locations = cells_title(groups = "title")
+  ) |>
+
+  tab_style(
+    style = list(
+      cell_fill(color = "#138A87"),
+      cell_text(color = "white", weight = "bold")
+    ),
+    locations = cells_title(groups = "subtitle")
+  ) |>
+
+  tab_style(
+    style = list(
+      cell_fill(color = "#0F766E"),
+      cell_text(color = "white", weight = "bold")
+    ),
+    locations = cells_column_labels(everything())
+  ) |>
+
+
+  tab_style(
+    style = cell_text(
+      color = "#176B65",
+      weight = "bold"
+    ),
+    locations = cells_body(
+      columns = percentage
+    )
+  ) |>
+
+ 
+  tab_style(
+    style = list(
+      cell_fill(color = "#D9F0EB"),
+      cell_text(color = "#174D49", weight = "bold")
+    ),
+    locations = cells_body(
+      rows = group == "Mexican"
+    )
+  ) |>
+
+  tab_source_note(
+    source_note = paste(
+      "Source: U.S. Census Bureau,5 year ACS Tables"
+    )
+  ) |>
+
+  tab_options(
+    table.width = pct(100),
+    row.striping.background_color = "#F3F5F5",
+    table.border.top.color = "#0B5D5B",
+    table.border.bottom.color = "#0B5D5B",
+    column_labels.border.bottom.color = "#0B5D5B"
+  )
+```
+
+Laredo, Texas, has a predominantly Mexican population, with approximately 231,449 residents. Other Hispanic or Latino origins account for 3.91%, followed by White residents at 3.45%. The remaining population groups each represent less than 1% of the city's population. Overall, these findings show the strong concentration of Mexican residents in Laredo compared with other ethnic and racial groups.
+
+### Distribution of Mexican population Across the United States
+```{r}
+#| label: mexican population 
+#| echo: true
+#| message: false
+#| warning: false
+
+
+US_MEXICAN <- get_acs(
+  geography = "us",
+  variables = c(mexican = "B03001_004"),
+  year = 2024,
+  survey = "acs5"
+) |>
+  pull(estimate)
+
+NY_MEXICAN <- get_acs(
+  geography = "state",
+  state = "NY",
+  variables = c(mexican = "B03001_004"),
+  year = 2024,
+  survey = "acs5"
+) |>
+  pull(estimate)
+
+
+NY_SHARE <- 100 * (NY_MEXICAN / US_MEXICAN)
+
+MAJOR_METROS <- MEXICAN_CBSA_CLEAN |>
+  filter(
+    str_detect(NAME, "Metro Area"),
+    !str_detect(NAME, "New York-Newark-Jersey City")
+  ) |>
+  mutate(
+    us_share = 100 * mexican / US_MEXICAN
+  ) |>
+  slice_max(mexican, n = 5, with_ties = FALSE) |>
+  arrange(desc(us_share))
+
+```
+According to the 2024 ACS 5-Year Estimates, approximately `r round(NY_SHARE, 2)`% of residents in New York identify as Mexican. Outside New York , the largest concentrations of Mexican residents are found in `r MAJOR_METROS$NAME[1]` (`r round(MAJOR_METROS$us_share[1], 2)`%), followed by `r MAJOR_METROS$NAME[2]` (`r round(MAJOR_METROS$us_share[2], 2)`%) and `r MAJOR_METROS$NAME[3]` (`r round(MAJOR_METROS$us_share[3], 2)`%). These percentages represent each location's share of the United States Mexican population, rather than the percentage of residents within each location.
+
+### Relationship Between Population and Housing in NYC
+```{r}
+#| label: housing population plots
+#| message: false
+#| warning: false
+#| fig-width: 12
+#| fig-height: 6
+#| out-width: "100%"
+library(patchwork)
+
+HOUSING_POPULATION <- TRACT_DENSITY |>
+  select(
+    GEOID,
+    NAME,
+    total,
+    residential_units,
+    residential_area
+  ) |>
+  rename(
+    population = total
+  ) |>
+  filter(
+    !is.na(population),
+    !is.na(residential_units),
+    !is.na(residential_area),
+    population >= 0,
+    residential_units >= 0,
+    residential_area >= 0
+  )
+# Population vs. Residential Units
+P1 <- ggplot(
+  HOUSING_POPULATION,
+  aes(x = residential_units, y = population)
+) +
+  geom_point(alpha = 0.4, color = "#278B83") +
+  labs(
+    title = "Population vs. Residential Units",
+    x = "Number of Residential Units",
+    y = "Total Population"
+  ) +
+  theme_bw()
+
+# Population vs. Residential Floor Area
+P2 <- ggplot(
+  HOUSING_POPULATION,
+  aes(x = residential_area, y = population)
+) +
+  geom_point(alpha = 0.4, color = "#D58A37") +
+  scale_x_continuous(labels = scales::label_comma()) +
+  labs(
+    title = "Population vs. Residential Floor Area",
+    x = "Residential Floor Area (sq. ft.)",
+    y = "Total Population"
+  ) +
+  theme_bw()
+
+P1_SMOOTH <- P1 +
+  geom_smooth(
+    method = "lm",
+    se = FALSE,
+    color = "#2563EB"
+  ) +
+  geom_smooth(
+    method = "loess",
+    se = FALSE,
+    color = "#DC2626"
+  )
+
+P2_SMOOTH <- P2 +
+  geom_smooth(
+    method = "lm",
+    se = FALSE,
+    color = "#2563EB"
+  ) +
+  geom_smooth(
+    method = "loess",
+    se = FALSE,
+    color = "#DC2626"
+  )
+PLOT_THEME <- theme(
+  plot.background = element_rect(
+    fill = "#FFF8EF",
+    color = NA
+  ),
+  panel.background = element_rect(
+    fill = "#FFF8EF",
+    color = NA
+  ),
+  panel.grid.major = element_line(
+    color = "#E8DDD0",
+    linewidth = 0.3
+  ),
+  panel.grid.minor = element_blank(),
+  plot.title = element_text(
+    color = "#173F39",
+    face = "bold",
+    size = 13
+  ),
+  axis.title = element_text(color = "#173F39"),
+  axis.text = element_text(color = "#45635F")
+)
+
+P1_SMOOTH + P2_SMOOTH & PLOT_THEME
+
+```
+
+The scatter plots show that NYC census tracts with more residential units and residential floor area generally have larger populations. The blue line represents linear regression and the red line is a LOESS smoothing curve, which follows the pattern of the data and helps us see whether the relationship changes. While both lines initially increase, the red curve begins to flatten and eventually dip as housing increases. One possible reason for this is the presence of outliers. Overall, the relationship between housing and population is positive, but the differences between the two lines suggest that it is more complex than a simple linear relationship.
+
+### NYC Neighborhoods with the Tallest Buildings
+```{r}
+#| label: tallest buildings
+NTA_BUILDING_HEIGHTS <- PLUTO_NTA |>
+  filter(
+    !is.na(nta2020),
+    !is.na(numfloors),
+    numfloors > 0
+  ) |>
+  group_by(nta2020) |>
+  summarise(
+    max_floors = max(numfloors),
+    .groups = "drop"
+  ) |>
+  left_join(
+    NYC_NTA |>
+      st_drop_geometry() |>
+      select(nta2020, ntaname, boroname),
+    by = "nta2020"
+  ) |>
+  arrange(desc(max_floors))
+
+
+NTA_BUILDING_HEIGHTS |>
+  slice_head(n = 10) |>
+  mutate(Rank = row_number()) |>
+  select(
+    Rank,
+    ntaname,
+    boroname,
+    max_floors
+  ) |>
+  gt() |>
+  cols_label(
+    Rank = "Rank",
+    ntaname = "Neighborhood (NTA)",
+    boroname = "Borough",
+    max_floors = "Maximum Floors"
+  ) |>
+  fmt_number(
+    columns = max_floors,
+    decimals = 0
+  ) |>
+  cols_align(
+    align = "center",
+    columns = c(Rank, boroname, max_floors)
+  ) |>
+  opt_row_striping() |>
+  tab_header(
+    title = "NYC Neighborhoods with the Tallest Buildings",
+    subtitle = "Top 10 NTAs Based on Maximum Recorded Floors"
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#0B5D5B"),
+      cell_text(color = "white", weight = "bold", size = px(16))
+    ),
+    locations = cells_title(groups = "title")
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#138A87"),
+      cell_text(color = "white", weight = "bold")
+    ),
+    locations = cells_title(groups = "subtitle")
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#0F766E"),
+      cell_text(color = "white", weight = "bold")
+    ),
+    locations = cells_column_labels(everything())
+  ) |>
+  tab_style(
+    style = cell_text(
+      color = "#176B65",
+      weight = "bold"
+    ),
+    locations = cells_body(
+      columns = max_floors
+    )
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#D9F0EB"),
+      cell_text(color = "#174D49", weight = "bold")
+    ),
+    locations = cells_body(
+      rows = Rank == 1
+    )
+  ) |>
+
+  tab_source_note(
+    source_note = paste(
+      "Source: NYC PLUTO and 2020 Neighborhood Tabulation Areas "
+    )
+  ) |>
+
+  tab_options(
+    table.width = pct(100),
+    row.striping.background_color = "#F3F5F5",
+    table.border.top.color = "#0B5D5B",
+    table.border.bottom.color = "#0B5D5B",
+    column_labels.border.bottom.color = "#0B5D5B"
+  )
+
+
+
+```
+
+Based on NYC PLUTO data, Borough Park in Brooklyn ranks first among all Neighborhood Tabulation Areas in maximum floor count at 343 floors, followed by Financial District Battery Park City in Manhattan with 104 floors. It’s important to note that the Borough Park's value appears unusually high, as the second highest property in that neighborhood has only 32 floors. I decided to keep this observation in the ranking as it was a part of the original dataset. Overall,  7 of the top ten NTAs are located in Manhattan while 2 are in Brooklyn, and 1 is in Queens.
+
+
+### Population Density Across NYC Neighborhoods
+```{r}
+#| label: nyc density map
+#| message: false
+#| warning: false
+#| echo: true
+NYC_DENSITY_MAP <- NYC_NTA_FINAL |>
+  st_transform(32618) |>
+  mutate(
+    area_km2 = as.numeric(
+      units::set_units(st_area(geometry), km^2)
+    ),
+    population_density = if_else(
+      !is.na(total) & area_km2 > 0,
+      total / area_km2,
+      NA_real_
+    )
+  )
+NYC_DENSITY_INTERACTIVE <- NYC_DENSITY_MAP |>
+  mutate(
+    tooltip = paste0(
+      ntaname,
+      "\nBorough: ", boroname,
+      "\nTotal Population: ", scales::comma(total),
+      "\nPopulation Density: ",
+      scales::comma(round(population_density)),
+      " residents/km²"
+    )
+  )
+
+DENSITY_PLOT <- ggplot(NYC_DENSITY_INTERACTIVE) +
+  geom_sf_interactive(
+    aes(
+      fill = population_density,
+      tooltip = tooltip,
+      data_id = nta2020
+    ),
+    color = "#56766B",
+    linewidth = 0.12
+  ) +
+  scale_fill_gradientn(
+  colours = c(
+    "#123D47",
+    "#197C82",
+    "#56B5A2",
+    "#E4C36A",
+    "#E89B48"
+  ),
+  na.value = "#D6D6D6",
+  labels = scales::label_comma(),
+  name = "Residents\nper km²"
+)+
+  labs(
+    title = "Population Density Across NYC",
+    caption = "Sources: U.S. Census Bureau and NYC Department of City Planning"
+  ) +
+  theme_void() +
+  theme(
+  plot.background = element_rect(
+    fill = "#FFF8EF",
+    color = NA
+  ),
+  panel.background = element_rect(
+    fill = "#FFF8EF",
+    color = NA
+  ),
+  plot.title = element_text(
+    face = "bold",
+    size = 16,
+    color = "#173F39"
+  ),
+  plot.subtitle = element_text(
+    size = 11,
+    color = "#45635F"
+  ),
+
+  legend.position = "right",
+  legend.title = element_text(
+    color = "#173F39",
+    size = 10
+  ),
+  legend.text = element_text(
+    color = "#173F39"
+  ),
+  plot.caption = element_text(
+    hjust = 0,
+    color = "#45635F"
+  ),
+  plot.margin = margin(15, 15, 15, 15)
+)
+
+girafe(
+  ggobj = DENSITY_PLOT,
+  width_svg = 11,
+  height_svg = 9,
+  options = list(
+    opts_sizing(rescale = TRUE),
+    opts_hover(
+      css = "stroke: #111111; stroke-width: 2px; opacity: 0.85;"
+    ),
+    opts_tooltip(
+      css = paste0(
+        "background-color: #25214A;",
+        "color: white;",
+        "padding: 12px;",
+        "border-radius: 8px;",
+        "font-size: 13px;"
+      )
+    ),
+    opts_toolbar(saveaspng = TRUE)
+  )
+)
+```
+
+To calculate population density, I used the 2024 ACS 5-Year Estimates to obtain the total population of each NTA and divided it by the NTA's geographic area in square kilometers. This gives the number of residents per square kilometer. It is important to note that the geographic area includes the full NTA boundaries, which may contain bodies of water.  The darker teal areas represent neighborhoods with lower population densities, while the lighter areas represent higher densities. Based on the map we can see that parts of Manhattan & the Bronx have some of the highest population densities, while Staten Island, Queens, and Brooklyn have lower densities.
+
+
+```{r}
+#| label: commercial neighborhoods
+#| message: false
+#| warning: false
+
+# Calculate office and residential floor area for each NTA
+NTA_COMMERCIAL <- PLUTO_NTA |>
+  filter(!is.na(nta2020)) |>
+  group_by(nta2020) |>
+  summarise(
+    office_area = sum(officearea, na.rm = TRUE),
+    residential_area = sum(resarea, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    office_share = if_else(
+      office_area + residential_area > 0,
+      100 * office_area / (office_area + residential_area),
+      NA_real_
+    )
+  ) |>
+  left_join(
+    NYC_NTA_FINAL |>
+      st_drop_geometry() |>
+      select(nta2020, ntaname, boroname, total),
+    by = "nta2020"
+  )
+
+
+COMMERCIAL_NTAS <- NTA_COMMERCIAL |>
+  filter(
+    office_share > 50,
+    residential_area > 0,
+    !is.na(total),
+    total > 0
+  ) |>
+  arrange(desc(total))
+
+
+COMMERCIAL_POPULATION <- COMMERCIAL_NTAS |>
+  summarise(
+    commercial_residents = sum(total),
+    number_of_ntas = n()
+  )
+
+NYC_TOTAL_POPULATION <- NYC_NTA_FINAL |>
+  st_drop_geometry() |>
+  summarise(
+    population = sum(total, na.rm = TRUE)
+  ) |>
+  pull(population)
+
+COMMERCIAL_SHARE <- 100 *
+  COMMERCIAL_POPULATION$commercial_residents /
+  NYC_TOTAL_POPULATION
+
+
+COMMERCIAL_NTAS |>
+  mutate(Rank = row_number()) |>
+  select(
+    Rank,
+    ntaname,
+    boroname,
+    office_share,
+    total
+  ) |>
+  gt() |>
+  cols_label(
+    Rank = "Rank",
+    ntaname = "Neighborhood (NTA)",
+    boroname = "Borough",
+    office_share = "Office Share (%)",
+    total = "Population"
+  ) |>
+  fmt_number(
+    columns = office_share,
+    decimals = 1
+  ) |>
+  fmt_number(
+    columns = total,
+    decimals = 0
+  ) |>
+  cols_align(
+    align = "center",
+    columns = c(Rank, boroname, office_share, total)
+  ) |>
+  opt_row_striping() |>
+
+
+  tab_header(
+    title = "NYC Residents in Primarily Commercial Neighborhoods",
+    subtitle = "NTAs With More Than 50% Office Share and Positive Residential Area"
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#0B5D5B"),
+      cell_text(color = "white", weight = "bold", size = px(16))
+    ),
+    locations = cells_title(groups = "title")
+  ) |>
+
+  tab_style(
+    style = list(
+      cell_fill(color = "#138A87"),
+      cell_text(color = "white", weight = "bold")
+    ),
+    locations = cells_title(groups = "subtitle")
+  ) |>
+
+
+  tab_style(
+    style = list(
+      cell_fill(color = "#0F766E"),
+      cell_text(color = "white", weight = "bold")
+    ),
+    locations = cells_column_labels(everything())
+  ) |>
+
+  tab_style(
+    style = cell_text(
+      color = "#176B65",
+      weight = "bold"
+    ),
+    locations = cells_body(columns = total)
+  ) |>
+
+  tab_style(
+    style = list(
+      cell_fill(color = "#D9F0EB"),
+      cell_text(color = "#174D49", weight = "bold")
+    ),
+    locations = cells_body(rows = Rank == 1)
+  ) |>
+
+  tab_source_note(
+    source_note = paste(
+      "Sources: NYC PLUTO and 2024 ACS 5-Year Estimates"))|>
+  tab_source_note(
+  source_note = "Office Share = Office Area / (Office Area + Residential Area) × 100"
+)  |>
+  tab_options(
+    table.width = pct(100),
+    row.striping.background_color = "#F3F5F5",
+    table.border.top.color = "#0B5D5B",
+    table.border.bottom.color = "#0B5D5B",
+    column_labels.border.bottom.color = "#0B5D5B"
+  )
+```
+I defined a primarily commercial NTA as one where office space accounts for more than 50% of the combined office and residential floor area. I also required each neighborhood to have positive residential area and population. Based on this, `r scales::comma(COMMERCIAL_POPULATION$commercial_residents)` New Yorkers live in `r COMMERCIAL_POPULATION$number_of_ntas` NTAs which are primarily commercial. This represents `r round(COMMERCIAL_SHARE, 2)`% of NYC's total population.
+
+
+
+## Mexican Americans: From the Southwest to New York City
+
+
+Mexican communities can be found throughout the country, especially in the Southwest. Overtime, these communites  have expanded into other regions, including here in New York City. With the help of the 2024 ACS 5-Year Estimates,  I will start by exploring the spread of these Mexican residents across NYC then move onto the United States, highlighting neighborhoods and metropolitan areas with the largest populations and highest percentages.
+
+### Mexican Communities Across NYC
+
+```{r}
+#| label: nyc statistics
+#| include: false
+
+NYC_MEXICAN_TOTAL <- NYC_NTA_FINAL |>
+  st_drop_geometry() |>
+  summarise(
+    mexican = sum(mexican, na.rm = TRUE),
+    total = sum(total, na.rm = TRUE)
+  ) |>
+  mutate(
+    mexican_pct = 100 * mexican / total
+  )
+
+NYC_TOP_COUNT <- NYC_NTA_FINAL |>
+  st_drop_geometry() |>
+  filter(!is.na(mexican)) |>
+  slice_max(mexican, n = 3, with_ties = FALSE) |>
+  arrange(desc(mexican))
+
+NYC_TOP_SHARE <- NYC_NTA_FINAL |>
+  st_drop_geometry() |>
+  filter(total > 0, !is.na(mexican_pct)) |>
+  slice_max(mexican_pct, n = 3, with_ties = FALSE) |>
+  arrange(desc(mexican_pct))
+```
+
+
+New York City is home to `r scales::comma(NYC_MEXICAN_TOTAL$mexican)` Mexican residents, representing `r round(NYC_MEXICAN_TOTAL$mexican_pct, 2)` % of the city's total population. Elmhurst in Queens has the largest Mexican population among Neighborhood Tabulation Areas (NTAs), with `r scales::comma(NYC_TOP_COUNT$mexican[1])` residents, followed by Corona with `r scales::comma(NYC_TOP_COUNT$mexican[2])`  and Sunset Park (West) in Brooklyn with `r scales::comma(NYC_TOP_COUNT$mexican[3])`. When examining the percentage of neighborhood residents identifying as Mexican, different areas are represented. Port Richmond in Staten Island has the highest Mexican population share at `r round(NYC_TOP_SHARE$mexican_pct[1], 2)`%, followed by Sunset Park (West) at `r round(NYC_TOP_SHARE$mexican_pct[2], 2)`% and then Sunset Park (Central) at `r round(NYC_TOP_SHARE$mexican_pct[3], 2)`%. Overall, this shows that neighborhoods with the largest Mexican  populations do not necessarily have the highest percentages. The interactive map below shows both percentages and total Mexican population, separated by NTA’S in NYC.
+
+
+```{r}
+#| label: mexican nyc map
+#| message: false
+#| warning: false
+
+
+NYC_MEXICAN_MAP <- NYC_NTA_FINAL |>
+  mutate(
+    tooltip = paste0(
+      ntaname,
+      "\nBorough: ", boroname,
+      "\nMexican Population: ", scales::comma(mexican),
+      "\nTotal Population: ", scales::comma(total),
+      "\nMexican Share: ", round(mexican_pct, 2), "%"
+    )
+  )
+
+
+MEXICAN_NYC_PLOT <- ggplot(NYC_MEXICAN_MAP) +
+  geom_sf_interactive(
+    aes(
+      fill = mexican_pct,
+      tooltip = tooltip,
+      data_id = nta2020
+    ),
+    color = "#56766B",
+    linewidth = 0.12
+  ) +scale_fill_gradientn(
+  colours = c(
+    "#237A57",
+    "#3F9D70",
+    "#78B987",
+    "#D8D5A2",
+    "#E18A70",
+    "#AC3044"
+  ),
+  na.value = "#D6D6D6",
+  labels = scales::label_number(suffix = "%"),
+  name = "Mexican\nPopulation (%)"
+)+
+  labs(
+    title = "Mexican Population Across NYC",
+    subtitle = "Share of NTA Residents Identifying as Mexican",
+    caption = paste("Sources: 2024 ACS 5-Year Estimates", "NTA Boundaries: NYC Department of City Planning", sep = " | ")) +
+  theme_void() +
+  theme(
+    plot.background = element_rect(
+      fill = "#FFF8EF",
+      color = NA
+    ),
+    panel.background = element_rect(
+      fill = "#FFF8EF",
+      color = NA
+    ),
+    plot.title = element_text(
+      face = "bold",
+      size = 16,
+      color = "#173F39"
+    ),
+    plot.subtitle = element_text(
+      size = 11,
+      color = "#45635F"
+    ),
+    plot.caption = element_text(
+      hjust = 0,
+      color = "#45635F"
+    ),
+    legend.title = element_text(color = "#173F39"),
+    legend.text = element_text(color = "#173F39"),
+    legend.position = "right",
+    plot.margin = margin(15, 15, 15, 15)
+  )
+
+
+girafe(
+  ggobj = MEXICAN_NYC_PLOT,
+  width_svg = 11,
+  height_svg = 8,
+  options = list(
+    opts_sizing(rescale = TRUE),
+    opts_hover(
+      css = "stroke: #111111; stroke-width: 2px; opacity: 0.85;"
+    ),
+    opts_tooltip(
+      css = paste0(
+        "background-color: #173F39;",
+        "color: white;",
+        "padding: 12px;",
+        "border-radius: 8px;",
+        "font-size: 13px;"
+      )
+    ),
+    opts_toolbar(saveaspng = TRUE)
+  )
+)
+```
+
+### Mexican Communities Across the United States
+
+```{r}
+#| label: national statistics
+#| include: false
+
+#
+
+# Top five metro areas by  population percentage
+TOP_MEXICAN_PERCENT_METROS<- MEXICAN_CBSA_CLEAN |>
+  filter(
+    str_detect(NAME, "Metro Area"),
+    !str_detect(NAME, "New York-Newark-Jersey City")
+  ) |>
+  slice_max(mexican_pct, n = 5, with_ties = FALSE) |>
+  arrange(desc(mexican_pct))
+
+```
+
+
+Moving onto Mexican communities throughout the United States, their populations are more concentrated in certain regions. As previously said, Mexican communities have had a strong presence in the Southwest. However, over time, Mexican communities expanded into other parts of the country as seen on the map below. According to the 2024 ACS 5-Year Estimates, approximately `r scales::comma(US_MEXICAN)` people across the United States identify as Mexican.
+
+
+Looking at metropolitan areas outside New York, `r MAJOR_METROS$NAME[1]` have the largest Mexican population at `r scales::comma(MAJOR_METROS$mexican[1])`  residents, and account for `r round(MAJOR_METROS$us_share[1], 2)`% of the total Mexican population in the United States. It is followed by `r MAJOR_METROS$NAME[2]`, which has `r scales::comma(MAJOR_METROS$mexican[2])` Mexican residents, accounting for `r round(MAJOR_METROS$us_share[2], 2)`% of the Unites States Mexican Population , and finally `r MAJOR_METROS$NAME[3]` , with `r scales::comma(MAJOR_METROS$mexican[3])` residents, which is  `r round(MAJOR_METROS$us_share[3], 2)`% of the total Mexican Population in the country.
+
+
+However, the metropolitan areas with the largest Mexican populations are not necessarily those with the highest percentages of residents in a certain area which identify as Mexican. `r TOP_MEXICAN_PERCENT_METROS$NAME[1]` has the highest Mexican population share at `r round(TOP_MEXICAN_PERCENT_METROS$mexican_pct[1], 1)`%,  representing `r scales::comma(TOP_MEXICAN_PERCENT_METROS$mexican[1])` residents.
+ It is followed by `r TOP_MEXICAN_PERCENT_METROS$NAME[2]`, where `r round(TOP_MEXICAN_PERCENT_METROS$mexican_pct[2], 1)`% of residents identify as Mexican, representing `r scales::comma(TOP_MEXICAN_PERCENT_METROS$mexican[2])` people. When you look at the national map below, metropolitan areas with a higher Mexican  population shares are especially concentrated in Texas, California, and other parts of the Southwest. Overall, the findings show that Mexican communities have a strong presence in the Southwest while also being well represented across the country.
+
+```{r}
+#| label: us mexican map
+#| message: false
+#| warning: false
+
+# Save CBSA boundaries
+if (!file.exists("data/mp03/us_cbsa_boundaries.rds")) {
+
+  US_CBSA_BOUNDARIES <- tigris::core_based_statistical_areas(
+    year = 2024,
+    cb = TRUE
+  )
+
+  saveRDS(
+    US_CBSA_BOUNDARIES,
+    "data/mp03/us_cbsa_boundaries.rds"
+  )
+
+} else {
+
+  US_CBSA_BOUNDARIES <- readRDS(
+    "data/mp03/us_cbsa_boundaries.rds"
+  )
+}
+
+
+US_MEXICAN_METROS <- MEXICAN_CBSA_CLEAN |>
+  filter(str_detect(NAME, "Metro Area")) |>
+  mutate(
+    GEOID = stringr::str_pad(
+      as.character(GEOID),
+      width = 5,
+      pad = "0"
+    )
+  ) |>
+  select(
+    GEOID,
+    metro_name = NAME,
+    mexican,
+    total,
+    mexican_pct
+  )
+
+
+US_MEXICAN_MAP <- US_CBSA_BOUNDARIES |>
+  mutate(GEOID = as.character(GEOID)) |>
+  inner_join(
+    US_MEXICAN_METROS,
+    by = "GEOID"
+  ) |>
+  st_transform(4326)
+
+
+US_MEXICAN_LOWER48 <- US_MEXICAN_MAP |>
+  st_crop(
+    xmin = -125,
+    xmax = -66,
+    ymin = 24,
+    ymax = 50
+  )
+
+
+US_MEXICAN_LOWER48 <- US_MEXICAN_LOWER48 |>
+  mutate(
+    tooltip = paste0(
+      metro_name,
+      "\nMexican Population: ", scales::comma(mexican),
+      "\nTotal Population: ", scales::comma(total),
+      "\nMexican Share: ", round(mexican_pct, 2), "%"
+    )
+  )
+
+
+US_MEXICAN_PLOT <- ggplot(US_MEXICAN_LOWER48) +
+  geom_sf_interactive(
+    aes(
+      fill = mexican_pct,
+      tooltip = tooltip,
+      data_id = GEOID
+    ),
+    color = "white",
+    linewidth = 0.1
+  ) +scale_fill_gradientn(
+  colours = c(
+    "#237A57",
+    "#3F9D70",
+    "#78B987",
+    "#D8D5A2",
+    "#E18A70",
+    "#AC3044"
+  ),
+  na.value = "#D6D6D6",
+  labels = scales::label_number(suffix = "%"),
+  name = "Mexican\nPopulation (%)"
+)+
+  labs(
+    title = "Mexican Communities in Metropolitan Area Across the U.S.",
+    caption = paste("Sources: U.S. Census Bureau, 2024 ACS 5-Year Estimates",
+    "and 2024 CBSA Geographic Boundaries.")
+  ) +
+  theme_void() +
+  theme(
+    plot.background = element_rect(
+      fill = "#FFF8EF",
+      color = NA
+    ),
+    panel.background = element_rect(
+      fill = "#FFF8EF",
+      color = NA
+    ),
+    plot.title = element_text(
+  face = "bold",
+  size = 15,
+  color = "#173F39",
+  hjust = 0.5
+),
+plot.subtitle = element_text(
+  size = 11,
+  color = "#45635F",
+  hjust = 0.5
+),
+  plot.caption = element_text(
+      hjust = 0,
+      size = 9,
+      color = "#45635F"
+    ),
+    legend.title = element_text(
+      color = "#173F39",
+      size = 10
+    ),
+    legend.text = element_text(
+      color = "#173F39"
+    ),
+    legend.position = "right",
+    plot.margin = margin(15, 15, 15, 15),
+plot.title.position = "plot",)
+
+girafe(
+  ggobj = US_MEXICAN_PLOT,
+  width_svg = 12,
+  height_svg = 7,
+  options = list(
+    opts_sizing(rescale = TRUE),
+
+    opts_hover(
+      css = paste0(
+        "stroke: #222222;",
+        "stroke-width: 1.5px;",
+        "opacity: 0.85;"
+      )
+    ),
+
+    opts_tooltip(
+      css = paste0(
+        "background-color: #173F39;",
+        "color: white;",
+        "padding: 12px;",
+        "border-radius: 8px;",
+        "font-size: 13px;"
+      )
+    ),
+
+    opts_toolbar(saveaspng = TRUE)
+  )
+)
+```
+
+
+
+::: {.callout-note title="AI Usage Statement" collapse="true"}
+
+ChatGPT was used to assist with R code, including data acquisition, table formatting, and website design. It was also used to troubleshoot errors. The analysis, interpretation of tables, and any sort of writing were written by me.
+
+:::
+
