@@ -350,7 +350,7 @@ OFFICE_TRACTS <- PLUTO |>
   arrange(desc(total_office_area))
 
 ```
-Census tract, `r OFFICE_TRACTS$bct2020[1]` , has the most office floor area in NYC at `r scales::comma(OFFICE_TRACTS$total_office_area[1])` squre feet.
+Census tract, `r OFFICE_TRACTS$bct2020[1]` , has the most office floor area in NYC at `r scales::comma(OFFICE_TRACTS$total_office_area[1])` square feet.
 
 ### Residential Units Across NYC Neighborhoods
 
@@ -564,7 +564,7 @@ TOP_UNITS |>
   )|>
     STYLE_DENSITY_TABLE()
 ```
-Based on the 2024 ACS 5-Year Estimates and NYC PLUTO data, Census Tract 18.01 in Kings County (Brooklyn) has the highest calculated population density under both per square foot and residential units. The tract has a population of 1,588 residents and 6,709 square feet of residential area which equates to 0.23670 residents per square foot. When it comes to population density by residential units, the county has 794 residents per unit, which is based on only two recorded units. It's important to note that the 794 residents per unit is most  likely due to missing properties by PLUTO or missing population information from some of the units.
+Based on the 2024 ACS 5-Year Estimates and NYC PLUTO data, Census Tract 18.01 in Kings County (Brooklyn) has the highest calculated population density using both per square foot and residential units. The tract has a population of 1,588 residents and 6,709 square feet of residential area which equates to 0.23670 residents per square foot. When it comes to population density by residential units, the county has 794 residents per unit, which is based on only two recorded units. It's important to note that the 794 residents per unit is most  likely due to missing properties by PLUTO or missing population information from some of the units.
 
 ### Metropolitan Areas with the Highest Mexican Population Share
 
@@ -696,7 +696,7 @@ girafe(
 As we can see from the bar graph above, Eagle Pass, Texas, has the highest share of Mexican residents among U.S. metropolitan areas outside New York City, at approximately 91.2%. It is followed by Laredo at 89.9% , McAllen Edinburg Mission at 87.3%, Brownsville Harlingen at 83.7%, and El Centro, California at 82.9%. These rankings are based on population percentages rather than the total number of Mexican residents in a specific area.
 
 
-### Distribution of Laredo,Texas Population
+### Distribution of Laredo, Texas Population
 ```{r}
 #| label: laredo distribution
 #| message: false
@@ -905,7 +905,7 @@ MAJOR_METROS <- MEXICAN_CBSA_CLEAN |>
   arrange(desc(us_share))
 
 ```
-According to the 2024 ACS 5-Year Estimates, approximately `r round(NY_SHARE, 2)`% of residents in New York identify as Mexican. Outside New York , the largest concentrations of Mexican residents are found in `r MAJOR_METROS$NAME[1]` (`r round(MAJOR_METROS$us_share[1], 2)`%), followed by `r MAJOR_METROS$NAME[2]` (`r round(MAJOR_METROS$us_share[2], 2)`%) and `r MAJOR_METROS$NAME[3]` (`r round(MAJOR_METROS$us_share[3], 2)`%). These percentages represent each location's share of the United States Mexican population, rather than the percentage of residents within each location.
+According to the 2024 ACS 5-Year Estimates, approximately `r round(NY_SHARE, 2)`% of residents in New York Stste identify as Mexican. Outside New York,the largest concentrations of Mexican residents are found in `r MAJOR_METROS$NAME[1]` (`r round(MAJOR_METROS$us_share[1], 2)`%), followed by `r MAJOR_METROS$NAME[2]` (`r round(MAJOR_METROS$us_share[2], 2)`%) and `r MAJOR_METROS$NAME[3]` (`r round(MAJOR_METROS$us_share[3], 2)`%). These percentages represent each location's share of the United States Mexican population, rather than the percentage of residents within each location.
 
 ### Relationship Between Population and Housing in NYC
 ```{r}
@@ -1415,7 +1415,7 @@ I defined a primarily commercial NTA as one where office space accounts for more
 
 ## Mexican Americans: From the Southwest to New York City
 
-Mexican communities can be found throughout the country, especially in the Southwest. The reason for this is that Mexican communities were already in parts of the Southwest before these territories became part of the United States following the [Treaty of Guadalupe Hidalgo in 1848](https://www.loc.gov/classroom-materials/immigration/mexican/becoming-part-of-the-united-states). Over time, Mexican migration expanded into other regions due to employment opportunities. In New York City, [Mexican communities grew significantly during the late 20th century](https://www.tc.columbia.edu/articles/2003/october/mexicans-are-now-new-york-citys-fastest-growing-ethnic-grou/). With the help of the 2024 ACS 5-Year Estimates, I will start by exploring the distribution of Mexican residents across NYC before moving on to the United States as a whole
+Mexican communities can be found throughout the country, especially in the Southwest. The reason for this is that Mexican communities were already in parts of the Southwest before these territories became part of the United States following the [Treaty of Guadalupe Hidalgo in 1848](https://www.loc.gov/classroom-materials/immigration/mexican/becoming-part-of-the-united-states). Over time, Mexican migration expanded into other regions due to employment opportunities. In New York City, [Mexican communities grew significantly during the late 20th century](https://www.tc.columbia.edu/articles/2003/october/mexicans-are-now-new-york-citys-fastest-growing-ethnic-grou/). With the help of the 2024 ACS 5-Year Estimates, I will start by exploring the distribution of Mexican residents across NYC before moving on to the United States.
 
 
 ### Mexican Communities Across NYC
@@ -1448,8 +1448,7 @@ NYC_TOP_SHARE <- NYC_NTA_FINAL |>
 ```
 
 
-New York City is home to `r scales::comma(NYC_MEXICAN_TOTAL$mexican)` Mexican residents, representing `r round(NYC_MEXICAN_TOTAL$mexican_pct, 2)` % of the city's total population. Elmhurst in Queens has the largest Mexican population among Neighborhood Tabulation Areas (NTAs), with `r scales::comma(NYC_TOP_COUNT$mexican[1])` residents, followed by Corona with `r scales::comma(NYC_TOP_COUNT$mexican[2])`  and Sunset Park (West) in Brooklyn with `r scales::comma(NYC_TOP_COUNT$mexican[3])`. When examining the percentage of neighborhood residents identifying as Mexican, different areas are represented. Port Richmond in Staten Island has the highest Mexican population share at `r round(NYC_TOP_SHARE$mexican_pct[1], 2)`%, followed by Sunset Park (West) at `r round(NYC_TOP_SHARE$mexican_pct[2], 2)`% and then Sunset Park (Central) at `r round(NYC_TOP_SHARE$mexican_pct[3], 2)`%. Overall, this shows that neighborhoods with the largest Mexican  populations do not necessarily have the highest percentages. The interactive map below shows both percentages and total Mexican population, separated by NTA’S in NYC.
-
+New York City is home to `r scales::comma(NYC_MEXICAN_TOTAL$mexican)` Mexican residents, representing `r round(NYC_MEXICAN_TOTAL$mexican_pct, 2)` % of the city's total population. Elmhurst in Queens has the largest Mexican population among Neighborhood Tabulation Areas (NTAs), with `r scales::comma(NYC_TOP_COUNT$mexican[1])` residents, followed by Corona with `r scales::comma(NYC_TOP_COUNT$mexican[2])`  and Sunset Park (West) in Brooklyn with `r scales::comma(NYC_TOP_COUNT$mexican[3])`. When examining the percentage of neighborhood residents identifying as Mexican, different areas are represented. Port Richmond in Staten Island has the highest Mexican population share at `r round(NYC_TOP_SHARE$mexican_pct[1], 2)`%, followed by Sunset Park (West) at `r round(NYC_TOP_SHARE$mexican_pct[2], 2)`% and then Sunset Park (Central) at `r round(NYC_TOP_SHARE$mexican_pct[3], 2)`%. Overall, this shows that neighborhoods with the largest Mexican  populations do not necessarily have the highest relative ppulation percentages. The interactive map below shows Mexican population percentages across NYC's NTAs, while the tooltips provide the corresponding population counts.
 
 ```{r}
 #| label: mexican nyc map
@@ -1568,14 +1567,14 @@ TOP_MEXICAN_PERCENT_METROS<- MEXICAN_CBSA_CLEAN |>
 ```
 
 
-Moving onto Mexican communities throughout the United States, their populations are more concentrated in certain regions. As previously said, Mexican communities have had a strong presence in the Southwest. However, over time, Mexican communities expanded into other parts of the country as seen on the map below. According to the 2024 ACS 5-Year Estimates, approximately `r scales::comma(US_MEXICAN)` people across the United States identify as Mexican.
+Moving onto Mexican communities throughout the United States, their populations are more concentrated in certain regions. As mentioned earlier, Mexican communities have had a strong presence in the Southwest. However, over time, Mexican communities expanded into other parts of the country as seen on the map below. According to the 2024 ACS 5-Year Estimates, approximately `r scales::comma(US_MEXICAN)` people across the United States identify as Mexican.
 
 
-Looking at metropolitan areas outside New York, `r MAJOR_METROS$NAME[1]` have the largest Mexican population at `r scales::comma(MAJOR_METROS$mexican[1])`  residents, and account for `r round(MAJOR_METROS$us_share[1], 2)`% of the total Mexican population in the United States. It is followed by `r MAJOR_METROS$NAME[2]`, which has `r scales::comma(MAJOR_METROS$mexican[2])` Mexican residents, accounting for `r round(MAJOR_METROS$us_share[2], 2)`% of the Unites States Mexican Population , and finally `r MAJOR_METROS$NAME[3]` , with `r scales::comma(MAJOR_METROS$mexican[3])` residents, which is  `r round(MAJOR_METROS$us_share[3], 2)`% of the total Mexican Population in the country.
+Looking at metropolitan areas outside New York, `r MAJOR_METROS$NAME[1]` have the largest Mexican population at `r scales::comma(MAJOR_METROS$mexican[1])`  residents, and accounts for `r round(MAJOR_METROS$us_share[1], 2)`% of the total Mexican population in the United States. It is followed by `r MAJOR_METROS$NAME[2]`, which has `r scales::comma(MAJOR_METROS$mexican[2])` Mexican residents, accounting for `r round(MAJOR_METROS$us_share[2], 2)`% of the United States Mexican Population , and finally `r MAJOR_METROS$NAME[3]` , with `r scales::comma(MAJOR_METROS$mexican[3])` residents, which is  `r round(MAJOR_METROS$us_share[3], 2)`% of the total Mexican Population in the country.
 
 
 However, the metropolitan areas with the largest Mexican populations are not necessarily those with the highest percentages of residents in a certain area which identify as Mexican. `r TOP_MEXICAN_PERCENT_METROS$NAME[1]` has the highest Mexican population share at `r round(TOP_MEXICAN_PERCENT_METROS$mexican_pct[1], 1)`%,  representing `r scales::comma(TOP_MEXICAN_PERCENT_METROS$mexican[1])` residents.
- It is followed by `r TOP_MEXICAN_PERCENT_METROS$NAME[2]`, where `r round(TOP_MEXICAN_PERCENT_METROS$mexican_pct[2], 1)`% of residents identify as Mexican, representing `r scales::comma(TOP_MEXICAN_PERCENT_METROS$mexican[2])` people. When you look at the national map below, metropolitan areas with a higher Mexican  population shares are especially concentrated in Texas, California, and other parts of the Southwest. Overall, the findings show that Mexican communities have a strong presence in the Southwest while also being well represented across the country.
+ It is followed by `r TOP_MEXICAN_PERCENT_METROS$NAME[2]`, where `r round(TOP_MEXICAN_PERCENT_METROS$mexican_pct[2], 1)`% of residents identify as Mexican, representing `r scales::comma(TOP_MEXICAN_PERCENT_METROS$mexican[2])` people. When you look at the national map below, metropolitan areas with a higher Mexican population share are especially concentrated in Texas, California, and other parts of the Southwest. Overall, Mexican communities continue to have a strong presence in the Southwest while also being well represented across the country.
 
 ```{r}
 #| label: us mexican map
@@ -1673,7 +1672,7 @@ US_MEXICAN_PLOT <- ggplot(US_MEXICAN_LOWER48) +
   name = "Mexican\nPopulation (%)"
 )+
   labs(
-    title = "Mexican Communities in Metropolitan Area Across the U.S.",
+    title = "Mexican Communities Across Metropolitan Area Across the U.S.",
     caption = paste("Sources: U.S. Census Bureau, 2024 ACS 5-Year Estimates",
     "and 2024 CBSA Geographic Boundaries.")
   ) +
