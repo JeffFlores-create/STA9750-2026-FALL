@@ -17,15 +17,12 @@ execute:
 
 # Introduction
 ## Background and Motivation
-COVID-19 left a mark on all of our lives and New York City was one of the areas most severely affected by the pandemic in the United States. However, the impact of the pandemic was not experienced equally across the city.Given the economic diversity of New York City, it's important to examine the differences of its impact between neighborhoods.These differences can help identify characteristics associated with greater vulnerability during public health emergencies, which can help us address the crisis if it were to happen again in order to help others. 
-
-Previous research by [Zhong et al. (2022)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9042413/) examined neighborhood disparities during the first two waves of the pandemic and found that median household income was negatively associated with COVID-19 mortality rates in both waves. Building upon this research, our project investigates neighborhood characteristics using additional data and statistical method
-
+New York City was one of the areas most severely affected by COVID-19, but the impact was not experienced equally across neighborhoods. Understanding why this was the case may help identify vulnerable communities during future public health emergencies. This is why I hope my findings and analysis get to do. 
 ## Overarching Question
 
 **What neighborhood characteristics are associated with geographic differences in COVID-19 mortality across New York City?**
 
-To answer this question, I, along with Edgar,Leonard & Justin, tried to focus on 4 different areas of data: the persistence of mortality disparities across pandemic waves, socioeconomic conditions, neighborhood health and healthcare access, and residential conditions(Population density & household crowding).
+To answer this question, I, along with Edgar,Leonard & Justin, tried to focus on 4 different areas of data: mortality disparities across pandemic waves, socioeconomic conditions, neighborhood health and healthcare access, and residential conditions.
 
 ## Specific Question 02
 **How strongly were poverty and median household income associated with COVID-19 mortality?**
@@ -50,9 +47,8 @@ library(patchwork)
 
 ## NYC COVID-19 Mortality Data
 
-The COVID-19 mortality data were obtained from the [NYC Department of Health and Mental Hygiene's GitHub repository](https://github.com/nychealth/coronavirus-data). The repository provides cumulative and monthly COVID-19 mortality data across Modified ZIP Code Tabulation Areas (MODZCTAs).
 
-Initially, monthly mortality data were considered to investigate the relationship between socioeconomic conditions and COVID-19 mortality over time. However, I find there to be a severe amounts of missing data, which should be seen further in this report. Since our specific question focuses on overall mortality disparities rather than changes over time, the cumulative dataset was ultimately selected for the regression analysis. The monthly dataset was retained to assess data availability and support this decision.
+I obtained cumulative and monthly COVID-19 mortality data at the MODZCTA level from the [NYC Department of Health and Mental Hygiene's GitHub repository](https://github.com/nychealth/coronavirus-data). Due to substantial missing monthly observations, I selected cumulative mortality for the regression analysis, this decision will be explained later on.
 
 ```{r}
 #| label: acquire-covid-data
@@ -72,9 +68,9 @@ covid_monthly <- read_csv(
 
 ## American Community Survey (ACS)
 
-Socioeconomic data were obtained from the latest [U.S. Census Bureau's 2020 American Community Survey (ACS) 5-year estimates](https://www.census.gov/programs-surveys/acs/news/data-releases/2020/release.html). These estimates cover the period from 2016 to 2020 and provide information about socioeconomic conditions leading up to and during the beginning of the pandemic.
 
-Using the `tidycensus` package, four variables were retrieved directly through the Census API at the ZIP Code Tabulation Area (ZCTA) level. Although household income and poverty are the primary variables of interest, the households variable was also necessay to combine the geographic areas.
+
+I obtained socioeconomic data from the [2020 American Community Survey (ACS) 5-year estimates](https://www.census.gov/programs-surveys/acs/news/data-releases/2020/release.html), which ranged from 2016 to 2020. Using the `tidycensus` package, I retrieved the four variables listed in @tbl-census-variables directly through the Census API.
 
 ```{r}
 #| label: acquire-census-data
@@ -127,9 +123,8 @@ census_variables |>
 
 ## Geographic Boundaries and Crosswalk
 
-One of the main challenges of combining the two datasets is their use of different geographic boundaries. While the Census Bureau reports socioeconomic information by ZCTA, the NYC Department of Health reports mortality by MODZCTA. To address this issue, a [geographic crosswalk and boundary file](https://github.com/nychealth/coronavirus-data/tree/master/Geography-resources) was kindly given by the Professor and is obtained from the NYC Department of Health. The crosswalk identifies the ZCTAs belonging to each MODZCTA, while the GeoJSON file provides the geographic boundaries  for constructing the maps you will see later on.
 
-All datasets were acquired  from their original sources, allowing the analysis to be reproduced without  downloading or modifying the original files, so you can run them as well.
+One of the main challenges of combining the two datasets is their use of different geographic boundaries. Therefore,I obtained a [geographic crosswalk and boundary file](https://github.com/nychealth/coronavirus-data/tree/master/Geography-resources) from NYC Health. The crosswalk matches ZCTAs to MODZCTAs, while the GeoJSON file provides boundaries for geographic visualizations. All datasets were acquired  from their original sources, allowing the analysis to be reproduced without downloading or modifying the original files, so you can run them as well.
 
 ```{r}
 #| label: acquire-geographic-data
@@ -155,8 +150,7 @@ modzcta_shapes <- st_read(
 
 ## Evaluating Monthly Mortality Data
 
-Before examining the relationship between socioeconomic conditions and COVID-19 mortality, I first evaluated the availability of monthly mortality data. The dataset was structured in a wide format, with each MODZCTA represented by a separate column.Therefore, needed to use pivot_longer in R, to ensure each observation represents a specific MODZCTA and month.
-
+I used `pivot_longer()` to restructure the monthly mortality dataset so that each observation represented a specific MODZCTA and month.
 ```{r}
 #| label: reshape-monthly-mortality
 
@@ -176,7 +170,7 @@ monthly_long <- covid_monthly |>
   )
 ```
 
-Following the pivot longer transformation, I did some exploratory analysis by looking at the number of geographic areas, months, and missing mortality observations to determine whether the monthly dataset was suitable for my analysis of the Specific Question.
+Following the pivot longer transformation, I I then assessed whether sufficient monthly observations were available for analysis.
 
 ```{r}
 #| label: tbl-monthly-availability
@@ -236,6 +230,7 @@ monthly_quality |>
 ```
 To investigate the data seen above even further, I calculated the percentage of missing mortality observations for each month.
 
+
 ```{r}
 #| label: fig-monthly-missing
 #| fig-cap: "Percentage of unavailable monthly mortality observations across NYC MODZCTAs."
@@ -294,12 +289,13 @@ ggplot(monthly_missing, aes(x = date, y = missing_pct)) +
     panel.grid.minor = element_blank()
   )
 ```
-When looking at @tbl-monthly-availability, we can see that  approximately 84% of the 11,859 potential monthly mortality observations were unavailable. We can see this trend in, @fig-monthly-missing, where the availability of data varied throughout the pandemic. Specifically, more observations were available during certain periods in 2020 and 2021 while nearly all monthly mortality observations were unavailable during most months from 2023 onward.
 
-Therefore, given the extent of missing data, if I were to continue using this dataset, it could underestimate overall mortality. Therefore, since my specific question focuses on the overall relationship between socioeconomic conditions and COVID-19 mortality, I decided to use the cumulative mortality dataset for the remainder of the analysis.
+As shown in @tbl-monthly-availability and @fig-monthly-missing, 84% of monthly observations were unavailable, with it  particularly prevalent from 2023 onward. Therefore, given the extent of missing data, I decided to use the cumulative mortality dataset for the remainder of my analysis.
 
 ## Matching ZCTAs and MODZCTAs
-One of the main challenges I encountered when combining the COVID-19 and socioeconomic datasets was their use of different geographic boundaries. The Census Bureau reports socioeconomic information using ZIP Code Tabulation Areas (ZCTAs), while the NYC Department of Health reports COVID-19 mortality using Modified ZIP Code Tabulation Areas (MODZCTAs). Since some MODZCTAs consist of multiple ZCTAs, directly joining the two datasets could result in inaccurate socioeconomic estimates. To address this issue, I used the geographic crosswalk provided by the NYC Department of Health to identify which ZCTAs belong to which MODZCTA. Before combining the datasets, I looked at the amount of MODZCTA or ZCTA in each of the datsets.
+
+The Census and COVID-19 datasets use different geographic units: ZCTAs and MODZCTAs, respectively. Since some MODZCTAs contain multiple ZCTAs, I used the geographic crosswalk to match the ZIP Code Tabulation Areas (ZCTAs), to their respective 
+Modified ZIP Code Tabulation Areas (MODZCTAs).
 
 ```{r}
 #| label: prepare-geographic-data
@@ -363,7 +359,7 @@ geographic_summary |>
   )
 ```
 
-As shown in the table above, the ACS dataset contained 33,120 ZCTAs across the United States. Since our analysis focuses exclusively on New York City, I used the geographic crosswalk to identify the 214 ZCTAs corresponding to the city's 177 MODZCTAs.To do that, I performed a left join with the Census dataset. This allowed me to identify unmatched geographic areas if any issues were to arise. I also made sure that each ZCTA was assigned to only one MODZCTA.
+As shown in the table above, the ACS dataset contained 33,120 ZCTAs across the United States. Since our analysis focuses exclusively on New York City, I used the geographic crosswalk to identify the 214 ZCTAs corresponding to the city's 177 MODZCTAs.To do that, I performed a left join with the Census dataset. 
 
 ```{r}
 #| label: match-census-crosswalk
@@ -389,14 +385,12 @@ matching_quality <- census_nyc |>
     match_percentage = 100 * mean(!is.na(NAME))
   )
 ```
+.
 
 After doing the left join, all `r matching_quality$total_ZCTAs` ZCTAs identified in the crosswalk were successfully matched to the Census dataset, meaning that `r matching_quality$match_percentage`% of the ZCTA in the census datset found their respective MODZCTA. Our next stop is to now calculate poverty rates & households income for these MODZCTA's. 
 
 
 ## Constructing Socioeconomic Variables
-
-Since some MODZCTAs consist of multiple ZCTAs, averaging their socioeconomic data could cause potential problems as there could be differences in population and household sizes. Therefore, I used two different  methods to construct poverty rates and household income estimates at the MODZCTA level.
-
 
 **Poverty Rate**
 
@@ -468,7 +462,7 @@ census_modzcta <- census_nyc |>
 
 ## Missing Data and Income Coverage
 
-Although all the zip codes were matched to the Census dataset, this does notmean that all socioeconomic data were available to each. Therefore, I investigated the ZCTAs with missing household income to determine how many households and MODZCTAs were affected.
+Although all the zip codes were matched to the Census dataset, this does not mean that all socioeconomic data were available. Therefore, I investigated the ZCTAs with missing household income to determine how many households and MODZCTAs were affected.
 
 ```{r}
 #| label: investigate-missing-income
@@ -502,9 +496,10 @@ missing_areas <- analysis_data |>
     is.na(mortality_rate)
   )
 ```
-Of the `r missing_income_summary$missing_income_ZCTAs` ZCTAs with missing household income estimates, `r missing_income_summary$zero_households` contained zero estimated households so there is no concern there. The remaining ZCTA contained `r missing_income_summary$households_affected` households and belonged to MODZCTA 10007 which was TriBeCa in Manhattan. Under my initial method for calculating income, this would have resulted in the NA for income for the entire MODZCTA.
 
-So, to avoid excluding an entire MODZCTA due to missing income information from one ZCTA, I revised my initial approach to calculate household income using the available ZCTA income estimates. To assess how representative this approach was, I calculated income coverage, which measures the percentage of households belonging to ZCTAs with available income estimates.
+Of the `r missing_income_summary$missing_income_ZCTAs` ZCTAs with missing household income estimates, `r missing_income_summary$zero_households` contained zero estimated households so there is no concern there. The remaining ZCTA contained `r missing_income_summary$households_affected` households and belonged within TriBeCa (MODZCTA 10007).
+
+So, to avoid excluding an entire MODZCTA due to missing income information from one ZCTA, I revised my initial approach to calculate household income using the available ZCTA income estimates and calculated income coverage, the percentage of households represented in the calculation.
 
 ```{r}
 #| label: tbl-income-coverage
@@ -609,12 +604,13 @@ income_coverage_check |>
   )
 ```
 
-As shown in @tbl-income-coverage, income estimates were available for ZCTAs containing 2,940 of TriBeCa's 2,980 estimated households, resulting in an income coverage rate of 98.66%. Given that only 1.34% of households were not represented in the income calculation, I decided to retain TriBeCa in the analysis. However, high income coverage does not guarantee that it is unbias. So,to evaluate whether retaining this neighborhood influenced my regression findings, I conducted a sensitivity analysis, discussed later in the report.
+Given TriBeCa's income coverage of 98.86 (@tbl-income-coverage), I retained it in the analysis. To evaluate whether retaining this neighborhood influenced my regression findings, I conducted a sensitivity analysis, discussed later in the report.
 
 
 ## Final Analysis Dataset
 
-After addressing the geographic differences (MODZCTA & ZCTA) and missing socioeconomic data, I combined the revised socioeconomic dataset with the cumulative COVID-19 mortality data. To ensure that the final dataset was suitable for regression analysis, I checked for missing values, duplicate geographic identifiers, and invalid values.
+
+For the final analysis dataset, I combined the revised socioeconomic estimates with cumulative mortality data and checked for missing, duplicate, and invalid observations.
 
 ```{r}
 #| label: construct-final-dataset
@@ -661,7 +657,8 @@ final_data_check <- final_data |>
 
 ```
 
-The final dataset consisted of `r nrow(final_data)` unique MODZCTAs across New York City, with no missing values in the three primary variables . By revising the initial income aggregation method, I was able to retain all 177 MODZCTAs. Additionally, household income was turned into units of $10,000 to make the regression coefficients easier to interpret.
+The final dataset retained all `r nrow(final_data)` MODZCTAs with complete information. Income was turned into units of $10,000 to make the regression coefficients easier to interpret.
+
 
 # Exploratory Data Analysis
 
@@ -1552,3 +1549,4 @@ One limitation of my analysis was the difficulty of separating the individual as
 
 To answer our overarching question, my findings suggest that socioeconomic conditions, particularly household income, were important factors in COVID-19 mortality across NYC. 
 
+NEW
