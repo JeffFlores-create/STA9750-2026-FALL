@@ -1,6 +1,12 @@
 project:
   type: website
   output-dir: docs
+  render:
+    - index.qmd
+    - mp01.qmd
+    - mp02.qmd
+    - mp03.qmd
+    - individual_report.qmd
 
 website:
   title: "STA 9750 Submission Material"
@@ -13,6 +19,8 @@ website:
     left:
       - text: "HOME"
         href: index.qmd
+      - text: "FINAL PROJECT"
+        href: individual_report.qmd
       - text: "MINI-PROJECTS"
         menu:
           - text: "Mini-Project #01: Netflix"

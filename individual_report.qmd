@@ -1,0 +1,1554 @@
+---
+title: "Socioeconomic Disparities in COVID-19 Mortality Across NYC"
+subtitle: "STA 9750 Final Individual Report"
+author: "Jeffrey Flores"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    code-summary: "Show Code"
+    code-tools: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+# Introduction
+## Background and Motivation
+COVID-19 left a mark on all of our lives and New York City was one of the areas most severely affected by the pandemic in the United States. However, the impact of the pandemic was not experienced equally across the city.Given the economic diversity of New York City, it's important to examine the differences of its impact between neighborhoods.These differences can help identify characteristics associated with greater vulnerability during public health emergencies, which can help us address the crisis if it were to happen again in order to help others. 
+
+Previous research by [Zhong et al. (2022)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9042413/) examined neighborhood disparities during the first two waves of the pandemic and found that median household income was negatively associated with COVID-19 mortality rates in both waves. Building upon this research, our project investigates neighborhood characteristics using additional data and statistical method
+
+## Overarching Question
+
+**What neighborhood characteristics are associated with geographic differences in COVID-19 mortality across New York City?**
+
+To answer this question, I, along with Edgar,Leonard & Justin, tried to focus on 4 different areas of data: the persistence of mortality disparities across pandemic waves, socioeconomic conditions, neighborhood health and healthcare access, and residential conditions(Population density & household crowding).
+
+## Specific Question 02
+**How strongly were poverty and median household income associated with COVID-19 mortality?**
+
+To fulfill my part on answering the overarching question, my  individual analysis focuses on the socioeconomic part of our overarching question. Using data from the NYC Department of Health and Mental Hygiene and the U.S. Census Bureau, I examine the relationships between poverty, household income, and COVID-19 mortality across NYC neighborhoods.To examine what was happening, I did some exploratory analysis, along with geographic visualizations, and regression modeling. 
+
+# Data Acquisition
+
+```{r}
+#| label: setup
+
+library(tidyverse)
+library(tidycensus)
+library(lubridate)
+library(sf)
+library(ggiraph)
+library(scales)
+library(gt)
+library(car)
+library(patchwork)
+```
+
+## NYC COVID-19 Mortality Data
+
+The COVID-19 mortality data were obtained from the [NYC Department of Health and Mental Hygiene's GitHub repository](https://github.com/nychealth/coronavirus-data). The repository provides cumulative and monthly COVID-19 mortality data across Modified ZIP Code Tabulation Areas (MODZCTAs).
+
+Initially, monthly mortality data were considered to investigate the relationship between socioeconomic conditions and COVID-19 mortality over time. However, I find there to be a severe amounts of missing data, which should be seen further in this report. Since our specific question focuses on overall mortality disparities rather than changes over time, the cumulative dataset was ultimately selected for the regression analysis. The monthly dataset was retained to assess data availability and support this decision.
+
+```{r}
+#| label: acquire-covid-data
+
+# Import cumulative COVID-19 mortality data
+covid_data <- read_csv(
+  "https://raw.githubusercontent.com/nychealth/coronavirus-data/master/totals/data-by-modzcta.csv",
+  show_col_types = FALSE
+)
+
+# Import monthly COVID-19 mortality data
+covid_monthly <- read_csv(
+  "https://raw.githubusercontent.com/nychealth/coronavirus-data/master/trends/deathrate-by-modzcta.csv",
+  show_col_types = FALSE
+)
+```
+
+## American Community Survey (ACS)
+
+Socioeconomic data were obtained from the latest [U.S. Census Bureau's 2020 American Community Survey (ACS) 5-year estimates](https://www.census.gov/programs-surveys/acs/news/data-releases/2020/release.html). These estimates cover the period from 2016 to 2020 and provide information about socioeconomic conditions leading up to and during the beginning of the pandemic.
+
+Using the `tidycensus` package, four variables were retrieved directly through the Census API at the ZIP Code Tabulation Area (ZCTA) level. Although household income and poverty are the primary variables of interest, the households variable was also necessay to combine the geographic areas.
+
+```{r}
+#| label: acquire-census-data
+
+# Retrieve socioeconomic estimates through the Census API
+census_data <- get_acs(
+  geography = "zcta",
+  variables = c(
+    income = "B19013_001",
+    households = "B19001_001",
+    poverty_total = "B17001_001",
+    poverty_count = "B17001_002"
+  ),
+  year = 2020,
+  survey = "acs5",
+  output = "wide"
+)
+```
+
+```{r}
+#| label: tbl-census-variables
+#| tbl-cap: "American Community Survey Variables"
+
+census_variables <- tribble(
+  ~Variable, ~Code, ~Purpose,
+  "Median household income", "B19013_001",
+  "Measure household economic conditions",
+
+  "Total households", "B19001_001",
+  "Weight income estimates when combining ZCTAs",
+
+  "Population with poverty status determined", "B17001_001",
+  "Denominator of the poverty rate",
+
+  "Population below poverty level", "B17001_002",
+  "Numerator of the poverty rate"
+)
+
+census_variables |>
+  gt() |>
+  cols_label(
+    Variable = "ACS Variable",
+    Code = "Census Code",
+    Purpose = "Role in Analysis"
+  ) |>
+  tab_source_note(
+    source_note = "Source: U.S. Census Bureau, 2020 ACS 5-year estimates."
+  )
+```
+
+## Geographic Boundaries and Crosswalk
+
+One of the main challenges of combining the two datasets is their use of different geographic boundaries. While the Census Bureau reports socioeconomic information by ZCTA, the NYC Department of Health reports mortality by MODZCTA. To address this issue, a [geographic crosswalk and boundary file](https://github.com/nychealth/coronavirus-data/tree/master/Geography-resources) was kindly given by the Professor and is obtained from the NYC Department of Health. The crosswalk identifies the ZCTAs belonging to each MODZCTA, while the GeoJSON file provides the geographic boundaries  for constructing the maps you will see later on.
+
+All datasets were acquired  from their original sources, allowing the analysis to be reproduced without  downloading or modifying the original files, so you can run them as well.
+
+```{r}
+#| label: acquire-geographic-data
+
+# Import the geographic crosswalk
+crosswalk <- read_csv(
+  "https://raw.githubusercontent.com/nychealth/coronavirus-data/master/Geography-resources/ZCTA-to-MODZCTA.csv",
+  col_types = cols(
+    ZCTA = col_character(),
+    MODZCTA = col_character()
+  )
+)
+
+# Import MODZCTA geographic boundaries
+modzcta_shapes <- st_read(
+  "https://raw.githubusercontent.com/nychealth/coronavirus-data/master/Geography-resources/MODZCTA_2010_WGS1984.geo.json",
+  quiet = TRUE
+)
+```
+
+
+# Data Preparation and Quality Control
+
+## Evaluating Monthly Mortality Data
+
+Before examining the relationship between socioeconomic conditions and COVID-19 mortality, I first evaluated the availability of monthly mortality data. The dataset was structured in a wide format, with each MODZCTA represented by a separate column.Therefore, needed to use pivot_longer in R, to ensure each observation represents a specific MODZCTA and month.
+
+```{r}
+#| label: reshape-monthly-mortality
+
+# Reshape monthly mortality data from wide to long format
+monthly_long <- covid_monthly |>
+  select(
+    date,
+    matches("^DEATHRATE_[0-9]{5}$")
+  ) |>
+  pivot_longer(
+    cols = matches("^DEATHRATE_[0-9]{5}$"),
+    names_to = "ZIP",
+    values_to = "mortality_rate"
+  ) |>
+  mutate(
+    ZIP = str_remove(ZIP, "DEATHRATE_")
+  )
+```
+
+Following the pivot longer transformation, I did some exploratory analysis by looking at the number of geographic areas, months, and missing mortality observations to determine whether the monthly dataset was suitable for my analysis of the Specific Question.
+
+```{r}
+#| label: tbl-monthly-availability
+#| tbl-cap: "Availability of Monthly COVID-19 Mortality Data"
+
+monthly_quality <- monthly_long |>
+  summarise(
+    total_MODZCTAs = n_distinct(ZIP),
+    total_months = n_distinct(date),
+    total_observations = n(),
+    missing_values = sum(is.na(mortality_rate)),
+    missing_percentage = mean(is.na(mortality_rate)) * 100
+  )
+
+monthly_quality |>
+  gt() |>
+  cols_label(
+    total_MODZCTAs = "MODZCTAs",
+    total_months = "Months",
+    total_observations = "Observations",
+    missing_values = "Missing",
+    missing_percentage = "Missing (%)"
+  ) |>
+  fmt_integer(
+    columns = c(
+      total_MODZCTAs,
+      total_months,
+      total_observations,
+      missing_values
+    )
+  ) |>
+  fmt_number(
+    columns = missing_percentage,
+    decimals = 1,
+    pattern = "{x}%"
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#D0C4EF"),
+      cell_text(color = "#392B69", weight = "bold")
+    ),
+    locations = cells_body(
+      columns = missing_percentage
+    )
+  ) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    table.font.size = px(14)
+  ) |>
+  tab_style(
+    style = cell_text(color = "white", weight = "bold"),
+    locations = cells_column_labels()
+  ) |>
+  tab_source_note(
+    source_note = "Source: NYC Department of Health and Mental Hygiene."
+  )
+```
+To investigate the data seen above even further, I calculated the percentage of missing mortality observations for each month.
+
+```{r}
+#| label: fig-monthly-missing
+#| fig-cap: "Percentage of unavailable monthly mortality observations across NYC MODZCTAs."
+#| fig-width: 10
+#| fig-height: 5
+
+# Calculate the percentage of missing observations by month
+monthly_missing <- monthly_long |>
+  mutate(date = my(date)) |>
+  group_by(date) |>
+  summarise(
+    missing_pct = mean(is.na(mortality_rate)) * 100,
+    available = sum(!is.na(mortality_rate)),
+    .groups = "drop"
+  )
+
+# Visualize changes in data availability over time
+ggplot(monthly_missing, aes(x = date, y = missing_pct)) +
+  geom_area(
+    fill = "#D0C4EF",
+    alpha = 0.4
+  ) +
+  geom_line(
+    color = "#494579",
+    linewidth = 1
+  ) +
+  geom_point(
+    color = "#494579",
+    size = 2
+  ) +
+  scale_x_date(
+    date_breaks = "6 months",
+    date_labels = "%b %Y"
+  ) +
+  scale_y_continuous(
+    labels = label_number(suffix = "%"),
+    limits = c(0, 100)
+  ) +
+  labs(
+    title = "Missing Monthly COVID-19 Mortality Data",
+    subtitle = "Percentage of MODZCTAs with unavailable mortality rates",
+    x = NULL,
+    y = "Missing observations",
+    caption = "Source: NYC Department of Health and Mental Hygiene"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      size = 16
+    ),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    ),
+    panel.grid.minor = element_blank()
+  )
+```
+When looking at @tbl-monthly-availability, we can see that  approximately 84% of the 11,859 potential monthly mortality observations were unavailable. We can see this trend in, @fig-monthly-missing, where the availability of data varied throughout the pandemic. Specifically, more observations were available during certain periods in 2020 and 2021 while nearly all monthly mortality observations were unavailable during most months from 2023 onward.
+
+Therefore, given the extent of missing data, if I were to continue using this dataset, it could underestimate overall mortality. Therefore, since my specific question focuses on the overall relationship between socioeconomic conditions and COVID-19 mortality, I decided to use the cumulative mortality dataset for the remainder of the analysis.
+
+## Matching ZCTAs and MODZCTAs
+One of the main challenges I encountered when combining the COVID-19 and socioeconomic datasets was their use of different geographic boundaries. The Census Bureau reports socioeconomic information using ZIP Code Tabulation Areas (ZCTAs), while the NYC Department of Health reports COVID-19 mortality using Modified ZIP Code Tabulation Areas (MODZCTAs). Since some MODZCTAs consist of multiple ZCTAs, directly joining the two datasets could result in inaccurate socioeconomic estimates. To address this issue, I used the geographic crosswalk provided by the NYC Department of Health to identify which ZCTAs belong to which MODZCTA. Before combining the datasets, I looked at the amount of MODZCTA or ZCTA in each of the datsets.
+
+```{r}
+#| label: prepare-geographic-data
+
+# Retain the mortality variables relevant to the analysis
+covid_clean <- covid_data |>
+  transmute(
+    MODZCTA = as.character(MODIFIED_ZCTA),
+    neighborhood = NEIGHBORHOOD_NAME,
+    borough = BOROUGH_GROUP,
+    mortality_rate = COVID_DEATH_RATE
+  )
+
+# Remove unassigned geographic areas and duplicate mappings
+crosswalk <- crosswalk |>
+  filter(MODZCTA != "99999") |>
+  distinct(ZCTA, MODZCTA)
+
+geographic_summary <- tibble(
+  Dataset = c(
+    "COVID-19 mortality data",
+    "National ACS data",
+    "NYC geographic crosswalk",
+    "NYC geographic crosswalk"
+  ),
+  Geography = c(
+    "MODZCTAs",
+    "ZCTAs",
+    "ZCTAs",
+    "MODZCTAs"
+  ),
+  Areas = c(
+    n_distinct(covid_clean$MODZCTA),
+    n_distinct(census_data$GEOID),
+    n_distinct(crosswalk$ZCTA),
+    n_distinct(crosswalk$MODZCTA)
+  )
+)
+
+geographic_summary |>
+  gt() |>
+  cols_label(
+    Dataset = "Data Source",
+    Geography = "Geographic Unit",
+    Areas = "Unique Areas"
+  ) |>
+  fmt_integer(columns = Areas) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    table.font.size = px(14)
+  ) |>
+  tab_style(
+    style = cell_text(
+      color = "white",
+      weight = "bold"
+    ),
+    locations = cells_column_labels()
+  ) |>
+  tab_source_note(
+    source_note = "Sources: NYC Health and U.S. Census Bureau."
+  )
+```
+
+As shown in the table above, the ACS dataset contained 33,120 ZCTAs across the United States. Since our analysis focuses exclusively on New York City, I used the geographic crosswalk to identify the 214 ZCTAs corresponding to the city's 177 MODZCTAs.To do that, I performed a left join with the Census dataset. This allowed me to identify unmatched geographic areas if any issues were to arise. I also made sure that each ZCTA was assigned to only one MODZCTA.
+
+```{r}
+#| label: match-census-crosswalk
+#| results: hide
+
+# Verify that each ZCTA belongs to only one MODZCTA
+stopifnot(!anyDuplicated(crosswalk$ZCTA))
+
+# Match Census estimates to the geographic crosswalk
+census_nyc <- crosswalk |>
+  left_join(
+    census_data,
+    by = c("ZCTA" = "GEOID"),
+    relationship = "many-to-one"
+  )
+
+# Evaluate the success of the geographic join
+matching_quality <- census_nyc |>
+  summarise(
+    total_ZCTAs = n(),
+    matched_ZCTAs = sum(!is.na(NAME)),
+    unmatched_ZCTAs = sum(is.na(NAME)),
+    match_percentage = 100 * mean(!is.na(NAME))
+  )
+```
+
+After doing the left join, all `r matching_quality$total_ZCTAs` ZCTAs identified in the crosswalk were successfully matched to the Census dataset, meaning that `r matching_quality$match_percentage`% of the ZCTA in the census datset found their respective MODZCTA. Our next stop is to now calculate poverty rates & households income for these MODZCTA's. 
+
+
+## Constructing Socioeconomic Variables
+
+Since some MODZCTAs consist of multiple ZCTAs, averaging their socioeconomic data could cause potential problems as there could be differences in population and household sizes. Therefore, I used two different  methods to construct poverty rates and household income estimates at the MODZCTA level.
+
+
+**Poverty Rate**
+
+To calculate the poverty rate for each MODZCTA, I divided the combined population living below the poverty level by the combined population for whom poverty status was determined.
+
+$$
+\text{Poverty Rate} =
+\frac{\sum_{i=1}^{k} P_i}
+{\sum_{i=1}^{k} N_i}
+\times 100
+$$
+
+In the numerator we have $P_i$, which represents the population living below the poverty level in ZCTA $i$. In the denominator, $N_i$ represents the population whom poverty status was determined (including individuals both below and at or above the poverty level), and $k$ represents the number of ZCTAs within a MODZCTA.
+
+**Household Income**
+
+Unlike poverty rates, median household income cannot be directly calculated using population counts. Instead, I approximated household income by calculating a weighted average of ZCTA median household incomes.
+
+$$
+\text{Income Proxy} =
+\frac{\sum_{i=1}^{k} H_i M_i}
+{\sum_{i=1}^{k} H_i}
+$$
+
+In the denominator we have $H_i$ which represents the number of households, in the numerator $M_i$ represents the median household income which then will be multiplied by its respective number of households($H_i$). Using household counts as weights ensures that ZCTAs with more households contribute more to the estimate. A limitation to note is that, a weighted average of median incomes does not necessarily equal the true median household income of the combined MODZCTA.
+
+
+
+
+My initial approach for household income was to only calculated when all ZCTAs with positive household counts had available income estimates. If a ZCTA had a missing income estimate and contained households, the income value for the entire MODZCTA was recorded as missing (NA). We will see why this was not the best approach in the next section.
+```{r}
+#| label: construct-socioeconomic-variables
+
+census_modzcta <- census_nyc |>
+  group_by(MODZCTA) |>
+  summarise(
+    n_zctas = n(),
+
+    # Calculate poverty using combined population counts
+    poverty_rate =
+      100 * sum(poverty_countE) /
+      sum(poverty_totalE),
+
+    # Identify households without available income estimates
+    missing_income_households =
+      sum(
+        householdsE[is.na(incomeE)],
+        na.rm = TRUE
+      ),
+
+    # Calculate household-weighted income only when
+    # all ZCTAs with households have income estimates
+    income = if (
+      all(householdsE[is.na(incomeE)] == 0) &&
+      any(!is.na(incomeE) & householdsE > 0)
+    ) {
+      weighted.mean(
+        incomeE[!is.na(incomeE) & householdsE > 0],
+        householdsE[!is.na(incomeE) & householdsE > 0]
+      )
+    } else {
+      NA_real_
+    },
+
+    .groups = "drop"
+  )
+```
+
+
+## Missing Data and Income Coverage
+
+Although all the zip codes were matched to the Census dataset, this does notmean that all socioeconomic data were available to each. Therefore, I investigated the ZCTAs with missing household income to determine how many households and MODZCTAs were affected.
+
+```{r}
+#| label: investigate-missing-income
+#| results: hide
+
+# Identify ZCTAs with missing income estimates
+missing_income <- census_nyc |>
+  filter(is.na(incomeE))
+
+missing_income_summary <- missing_income |>
+  summarise(
+    missing_income_ZCTAs = n(),
+    zero_households = sum(householdsE == 0),
+    positive_households = sum(householdsE > 0),
+    households_affected = sum(householdsE)
+  )
+
+# Combine initial socioeconomic estimates with mortality data
+analysis_data <- covid_clean |>
+  left_join(
+    census_modzcta,
+    by = "MODZCTA",
+    relationship = "one-to-one"
+  )
+
+# Identify MODZCTAs with incomplete information
+missing_areas <- analysis_data |>
+  filter(
+    is.na(poverty_rate) |
+    is.na(income) |
+    is.na(mortality_rate)
+  )
+```
+Of the `r missing_income_summary$missing_income_ZCTAs` ZCTAs with missing household income estimates, `r missing_income_summary$zero_households` contained zero estimated households so there is no concern there. The remaining ZCTA contained `r missing_income_summary$households_affected` households and belonged to MODZCTA 10007 which was TriBeCa in Manhattan. Under my initial method for calculating income, this would have resulted in the NA for income for the entire MODZCTA.
+
+So, to avoid excluding an entire MODZCTA due to missing income information from one ZCTA, I revised my initial approach to calculate household income using the available ZCTA income estimates. To assess how representative this approach was, I calculated income coverage, which measures the percentage of households belonging to ZCTAs with available income estimates.
+
+```{r}
+#| label: tbl-income-coverage
+#| tbl-cap: "Household Income Coverage in TriBeCa"
+
+# Revise the aggregation method to use available income estimates
+census_modzcta_2 <- census_nyc |>
+  group_by(MODZCTA) |>
+  summarise(
+    n_zctas = n(),
+
+    # Calculate poverty rate
+    poverty_rate =
+      100 * sum(poverty_countE) /
+      sum(poverty_totalE),
+
+    # Calculate household income coverage
+    total_households = sum(householdsE),
+
+    income_households = sum(
+      householdsE[!is.na(incomeE) & householdsE > 0]
+    ),
+
+    income_coverage =
+      100 * income_households / total_households,
+
+    # Calculate weighted income using available estimates
+    income = if (
+      any(!is.na(incomeE) & householdsE > 0)
+    ) {
+      weighted.mean(
+        incomeE[!is.na(incomeE) & householdsE > 0],
+        householdsE[!is.na(incomeE) & householdsE > 0]
+      )
+    } else {
+      NA_real_
+    },
+
+    .groups = "drop"
+  )
+
+# Examine MODZCTAs with incomplete income coverage
+income_coverage_check <- census_modzcta_2 |>
+  filter(income_coverage < 100 | is.na(income_coverage)) |>
+  left_join(
+    covid_clean |>
+      select(MODZCTA, neighborhood, borough),
+    by = "MODZCTA",
+    relationship = "one-to-one"
+  ) |>
+  mutate(
+    households_not_covered =
+      total_households - income_households
+  )
+
+# Present income coverage results
+income_coverage_check |>
+  select(
+    neighborhood,
+    total_households,
+    income_households,
+    households_not_covered,
+    income_coverage
+  ) |>
+  gt() |>
+  cols_label(
+    neighborhood = "Neighborhood",
+    total_households = "Total Households",
+    income_households = "Covered",
+    households_not_covered = "Not Covered",
+    income_coverage = "Coverage"
+  ) |>
+  fmt_integer(
+    columns = c(
+      total_households,
+      income_households,
+      households_not_covered
+    )
+  ) |>
+  fmt_number(
+    columns = income_coverage,
+    decimals = 2,
+    pattern = "{x}%"
+  ) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    table.font.size = px(14)
+  ) |>
+  tab_style(
+    style = cell_text(color = "white", weight = "bold"),
+    locations = cells_column_labels()
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#D0C4EF"),
+      cell_text(color = "#392B69", weight = "bold")
+    ),
+    locations = cells_body(columns = income_coverage)
+  ) |>
+  tab_source_note(
+    source_note = "Source: U.S. Census Bureau, 2020 ACS 5-year estimates."
+  )
+```
+
+As shown in @tbl-income-coverage, income estimates were available for ZCTAs containing 2,940 of TriBeCa's 2,980 estimated households, resulting in an income coverage rate of 98.66%. Given that only 1.34% of households were not represented in the income calculation, I decided to retain TriBeCa in the analysis. However, high income coverage does not guarantee that it is unbias. So,to evaluate whether retaining this neighborhood influenced my regression findings, I conducted a sensitivity analysis, discussed later in the report.
+
+
+## Final Analysis Dataset
+
+After addressing the geographic differences (MODZCTA & ZCTA) and missing socioeconomic data, I combined the revised socioeconomic dataset with the cumulative COVID-19 mortality data. To ensure that the final dataset was suitable for regression analysis, I checked for missing values, duplicate geographic identifiers, and invalid values.
+
+```{r}
+#| label: construct-final-dataset
+
+# Combine revised socioeconomic estimates with mortality data
+analysis_data_2 <- covid_clean |>
+  left_join(
+    census_modzcta_2,
+    by = "MODZCTA",
+    relationship = "one-to-one"
+  )
+
+# Retain observations with complete information
+final_data <- analysis_data_2 |>
+  filter(
+    !is.na(poverty_rate),
+    !is.na(income),
+    !is.na(mortality_rate)
+  ) |>
+  mutate(
+    income_10k = income / 10000
+  )
+
+# Perform final data quality checks
+final_data_check <- final_data |>
+  summarise(
+    total_areas = n(),
+    unique_MODZCTAs = n_distinct(MODZCTA),
+    missing_poverty = sum(is.na(poverty_rate)),
+    missing_income = sum(is.na(income)),
+    missing_mortality = sum(is.na(mortality_rate)),
+    invalid_poverty = sum(
+      !is.finite(poverty_rate) |
+        poverty_rate < 0 |
+        poverty_rate > 100
+    ),
+    invalid_income = sum(
+      !is.finite(income) | income <= 0
+    ),
+    invalid_mortality = sum(
+      !is.finite(mortality_rate) | mortality_rate < 0
+    )
+  )
+
+```
+
+The final dataset consisted of `r nrow(final_data)` unique MODZCTAs across New York City, with no missing values in the three primary variables . By revising the initial income aggregation method, I was able to retain all 177 MODZCTAs. Additionally, household income was turned into units of $10,000 to make the regression coefficients easier to interpret.
+
+# Exploratory Data Analysis
+
+## Descriptive Statistics
+
+Before investigating the relationship between socioeconomic conditions and COVID-19 mortality, I examined the distribution of the three primary variables in my analysis along with summary statistics.
+
+```{r}
+#| label: tbl-descriptive-statistics
+#| tbl-cap: "Descriptive Statistics Across NYC MODZCTAs"
+
+# Calculate summary statistics for the primary variables
+descriptive_stats <- final_data |>
+  select(
+    poverty_rate,
+    income,
+    mortality_rate
+  ) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "Variable",
+    values_to = "Value"
+  ) |>
+  group_by(Variable) |>
+  summarise(
+    Mean = mean(Value),
+    Median = median(Value),
+    SD = sd(Value),
+    Minimum = min(Value),
+    Maximum = max(Value),
+    .groups = "drop"
+  ) |>
+  mutate(
+    Variable = dplyr::recode(
+      Variable,
+      poverty_rate = "Poverty Rate",
+      income = "Household Income",
+      mortality_rate = "COVID-19 Mortality"
+    )
+  )
+
+descriptive_stats |>
+  gt() |>
+  cols_label(
+    Variable = "Variable",
+    SD = "Std. Dev.",
+    Minimum = "Min.",
+    Maximum = "Max."
+  ) |>
+  fmt_currency(
+    columns = Mean:Maximum,
+    rows = Variable == "Household Income",
+    decimals = 0
+  ) |>
+  fmt_number(
+    columns = Mean:Maximum,
+    rows = Variable == "Poverty Rate",
+    decimals = 2,
+    pattern = "{x}%"
+  ) |>
+  fmt_number(
+    columns = Mean:Maximum,
+    rows = Variable == "COVID-19 Mortality",
+    decimals = 1
+  ) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    table.font.size = px(14)
+  ) |>
+  tab_style(
+    style = cell_text(
+      color = "white",
+      weight = "bold"
+    ),
+    locations = cells_column_labels()
+  ) |>
+  tab_source_note(
+    source_note = "Sources: NYC Health and U.S. Census Bureau, 2020 ACS 5-year estimates."
+  ) |>
+  tab_source_note(
+    source_note = "Note: Mortality is measured in deaths per 100,000 residents. Income represents a household-weighted proxy."
+  )
+```
+As shown in @tbl-descriptive-statistics,Household income ranged from $23,337 to $250,001, while poverty rates ranged from 1.31% to 44.02%. Furthermore, the maximum mortality rate was approximately three times the mean, whcih shines a light on potential influential observations in the regression analysis.
+
+## Geographic Patterns
+
+To better understand how COVID-19 mortality, household income, and poverty were distributed across New York City, I created three maps. These maps provide a visual of these variables across NYC neighborhoods and help identify whether neighborhoods with higher poverty and lower income also tended to experience higher mortality.
+
+
+```{r}
+#| label: fig-geographic-patterns
+#| fig-cap: "Geographic comparison of COVID-19 mortality, household income, and poverty across NYC. Gray areas indicate unavailable data. Sources: NYC Health and U.S. Census Bureau (2020 ACS 5-year estimates)."
+#| out-width: "100%"
+
+# Join socioeconomic and mortality data to geographic boundaries
+map_data <- modzcta_shapes |>
+  mutate(MODZCTA = as.character(MODZCTA)) |>
+  left_join(
+    final_data,
+    by = "MODZCTA",
+    relationship = "one-to-one"
+  ) |>
+  mutate(
+    tooltip_text = paste0(
+      "MODZCTA: ", MODZCTA, "\n",
+      "Neighborhood: ", coalesce(neighborhood, "Unavailable"), "\n",
+      "Borough: ", coalesce(borough, "Unavailable"), "\n",
+      "Income: ", label_dollar()(income), "\n",
+      "Poverty Rate: ", round(poverty_rate, 2), "%\n",
+      "Mortality: ", round(mortality_rate, 1),
+      " deaths per 100,000"
+    )
+  )
+
+# Establish a consistent theme across all three maps
+MAP_THEME <- theme_void() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      size = 14,
+      hjust = 0.5
+    ),
+    legend.position = "bottom",
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 8)
+  )
+
+# Construct borough boundaries
+borough_boundaries <- map_data |>
+  filter(!is.na(borough)) |>
+  st_transform(2263) |>
+  st_make_valid() |>
+  group_by(borough) |>
+  summarise(.groups = "drop") |>
+  st_transform(st_crs(map_data))
+
+# Reusable function for constructing interactive maps
+create_map <- function(variable, title, fill_scale) {
+
+  ggplot(map_data) +
+    geom_sf_interactive(
+      aes(
+        fill = {{ variable }},
+        tooltip = tooltip_text,
+        data_id = MODZCTA
+      ),
+      color = "white",
+      linewidth = 0.15
+    ) +
+    geom_sf(
+      data = borough_boundaries,
+      fill = NA,
+      color = "#444444",
+      linewidth = 0.4
+    ) +
+    fill_scale +
+    labs(title = title) +
+    MAP_THEME
+}
+
+# Interactive COVID-19 mortality map
+MAP_MORTALITY <- create_map(
+  mortality_rate,
+  "COVID-19 Mortality",
+  scale_fill_viridis_c(
+    option = "magma",
+    direction = -1,
+    na.value = "grey80",
+    name = "Deaths per 100,000"
+  )
+)
+
+# Interactive household income map
+MAP_INCOME <- create_map(
+  income,
+  "Household Income",
+  scale_fill_distiller(
+    palette = "Greens",
+    direction = 1,
+    labels = label_dollar(scale = 1/1000, suffix = "K"),
+    breaks = seq(50000, 250000, 50000),
+    na.value = "grey80",
+    name = "Income"
+  )
+)
+
+# Interactive poverty map
+MAP_POVERTY <- create_map(
+  poverty_rate,
+  "Poverty Rate",
+  scale_fill_distiller(
+    palette = "Reds",
+    direction = 1,
+    labels = label_number(suffix = "%"),
+    na.value = "grey80",
+    name = "Poverty Rate"
+  )
+)
+
+# Combine all three maps
+COMBINED_MAP <- MAP_MORTALITY +
+  MAP_INCOME +
+  MAP_POVERTY +
+  plot_layout(ncol = 3)
+
+# Enable interactive tooltips and linked highlighting
+girafe(
+  ggobj = COMBINED_MAP,
+  width_svg = 15,
+  height_svg = 6,
+  options = list(
+    opts_hover(
+      css = "stroke: #000000; stroke-width: 2px;"
+    ),
+    opts_hover_inv(
+      css = "opacity: 0.65;"
+    ),
+    opts_tooltip(
+      css = "background-color: white; color: black; padding: 10px; border-radius: 5px;"
+    ),
+    opts_sizing(
+      rescale = TRUE,
+      width = 1
+    )
+  )
+)
+```
+
+As shown in @fig-geographic-patterns, the three maps suggest that COVID-19 mortality was not distributed evenly across New York City. Neighborhoods with higher poverty rates and lower household incomes had a higher mortality rate per 100k. In contrast, lower poverty and higher income neighborhoods had lower mortality rates. These visual patterns provide initial evidence that socioeconomic conditions may be associated with the geographical differences in COVID-19 mortality.
+
+## Relationships Between Socioeconomic Variables
+
+In addition to the maps seen above, I also used Pearson correlation coefficients and scatterplots to examine the direction and strength of the relationships between poverty, household income, and COVID-19 mortality.
+
+```{r}
+#| label: fig-socioeconomic-relationships
+#| fig-cap: "Relationships between poverty, household income, and COVID-19 mortality across NYC MODZCTAs."
+#| out-width: "100%"
+
+# Calculate Pearson correlation coefficients
+correlation_results <- final_data |>
+  summarise(
+    poverty_mortality = cor(poverty_rate, mortality_rate),
+    income_mortality = cor(income, mortality_rate),
+    poverty_income = cor(poverty_rate, income)
+  )
+
+# Prepare interactive neighborhood information
+scatter_data <- final_data |>
+  mutate(
+    tooltip_text = paste0(
+      "Neighborhood: ", neighborhood, "\n",
+      "MODZCTA: ", MODZCTA, "\n",
+      "Borough: ", borough, "\n",
+      "Income: ", label_dollar()(income), "\n",
+      "Poverty: ", round(poverty_rate, 2), "%\n",
+      "Mortality: ", round(mortality_rate, 1)
+    )
+  )
+
+# Reusable function for interactive scatterplots
+create_scatter <- function(x, y, title, x_label,
+                           y_label, correlation, point_color) {
+
+  ggplot(scatter_data, aes(x = {{ x }}, y = {{ y }})) +
+    geom_point_interactive(
+      aes(
+        tooltip = tooltip_text,
+        data_id = MODZCTA
+      ),
+      color = point_color,
+      alpha = 0.7,
+      size = 2
+    ) +
+    geom_smooth(
+      method = "lm",
+      formula = y ~ x,
+      color = "#333333",
+      fill = point_color,
+      alpha = 0.15,
+      linewidth = 0.8
+    ) +
+    labs(
+      title = title,
+      subtitle = paste0("Pearson r = ", round(correlation, 3)),
+      x = x_label,
+      y = y_label
+    ) +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(face = "bold", size = 13),
+      plot.subtitle = element_text(size = 11),
+      panel.grid.minor = element_blank()
+    )
+}
+
+# Poverty and mortality
+PLOT_1 <- create_scatter(
+  poverty_rate,
+  mortality_rate,
+  "Poverty vs. Mortality",
+  "Poverty Rate",
+  "Deaths per 100,000",
+  correlation_results$poverty_mortality,
+  "#B83E32"
+) +
+  scale_x_continuous(
+    labels = label_number(suffix = "%")
+  )
+
+# Income and mortality
+PLOT_2 <- create_scatter(
+  income,
+  mortality_rate,
+  "Income vs. Mortality",
+  "Household Income",
+  "Deaths per 100,000",
+  correlation_results$income_mortality,
+  "#238B45"
+) +
+  scale_x_continuous(
+    labels = label_dollar(scale = 1/1000, suffix = "K")
+  )
+
+# Poverty and income
+PLOT_3 <- create_scatter(
+  poverty_rate,
+  income,
+  "Poverty vs. Income",
+  "Poverty Rate",
+  "Household Income",
+  correlation_results$poverty_income,
+  "#494579"
+) +
+  scale_x_continuous(
+    labels = label_number(suffix = "%")
+  ) +
+  scale_y_continuous(
+    labels = label_dollar(scale = 1/1000, suffix = "K")
+  )
+
+# Combine the three scatterplots
+COMBINED_SCATTER <- PLOT_1 + PLOT_2 + PLOT_3 +
+  plot_layout(ncol = 3) +
+  plot_annotation(
+    caption = "Sources: NYC Health and U.S. Census Bureau, 2020 ACS 5-year estimates."
+  )
+
+# Enable linked interactive highlighting
+girafe(
+  ggobj = COMBINED_SCATTER,
+  width_svg = 15,
+  height_svg = 5,
+  options = list(
+    opts_hover(
+      css = "fill: #FFD700; stroke: black; r: 5px;"
+    ),
+    opts_hover_inv(
+      css = "opacity: 0.3;"
+    ),
+    opts_tooltip(
+      css = "background-color: white; color: black; padding: 10px; border-radius: 5px;"
+    ),
+    opts_sizing(
+      rescale = TRUE,
+      width = 1
+    )
+  )
+)
+```
+
+As shown in @fig-socioeconomic-relationships, poverty has a weak positive relationship with COVID-19 mortality ($r = 0.286$), while household income had a stronger negative relationship ($r = -0.612$). This suggests that household income may be a stronger predictor of mortality rather than poverty.
+
+Additionally, poverty and household income had a strong negative correlation ($r = -0.724$), this is concerning as it signifies potenital multicollinearity. Given these findings, I decided to examine both variables individually and jointly through regression analysis to better understand their relationship with COVID-19 mortality.
+
+## Borough-Level Differences
+
+Although the previous analysis examined socioeconomic relationships across NYC as a whole, I wanted to investigate whether these relationships differed across the five boroughs. Therefore, I calculated separate Pearson correlation coefficients for each borough to determine whether the relationships observed above were consistent across the 5 boroughs.
+
+```{r}
+#| label: tbl-borough-correlations
+#| tbl-cap: "Socioeconomic Correlations with COVID-19 Mortality by Borough"
+
+# Calculate correlations separately for each borough
+borough_correlations <- final_data |>
+  group_by(borough) |>
+  summarise(
+    Observations = n(),
+    Poverty_Mortality = cor(poverty_rate, mortality_rate),
+    Income_Mortality = cor(income, mortality_rate),
+    .groups = "drop"
+  )
+
+# Include citywide correlations for comparison
+citywide_correlations <- final_data |>
+  summarise(
+    borough = "NYC Overall",
+    Observations = n(),
+    Poverty_Mortality = cor(poverty_rate, mortality_rate),
+    Income_Mortality = cor(income, mortality_rate)
+  )
+
+# Combine borough and citywide results
+bind_rows(borough_correlations, citywide_correlations) |>
+  gt() |>
+  cols_label(
+    borough = "Borough",
+    Observations = "MODZCTAs",
+    Poverty_Mortality = "Poverty vs. Mortality",
+    Income_Mortality = "Income vs. Mortality"
+  ) |>
+  fmt_number(
+    columns = c(Poverty_Mortality, Income_Mortality),
+    decimals = 3
+  ) |>
+  data_color(
+    columns = c(Poverty_Mortality, Income_Mortality),
+    method = "numeric",
+    palette = c("#4575B4", "#FFFFFF", "#D73027"),
+    domain = c(-1, 1)
+  ) |>
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(
+      rows = borough == "NYC Overall"
+    )
+  ) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    table.font.size = px(14)
+  ) |>
+  tab_style(
+    style = cell_text(color = "white", weight = "bold"),
+    locations = cells_column_labels()
+  ) |>
+  tab_source_note(
+    source_note = "Sources: NYC Health and U.S. Census Bureau, 2020 ACS 5-year estimates."
+  ) |>
+  tab_source_note(
+    source_note = "Note: Blue indicates negative correlations, while red indicates positive correlations."
+  )
+```
+
+One interesting finding from @tbl-borough-correlations was that the relationships between socioeconomic conditions and COVID-19 mortality were not consistent across all five boroughs. Manhattan had the strongest correlations for both poverty ($r = 0.738$) and household income ($r = -0.828$). However, the Bronx stood out as the only borough where both correlations were in the opposite direction when comparing to the citywide results. These difference in coefficients prompted me to consider borough-level differences in the regression model.
+
+# Statistical Analysis
+
+## Initial Regression Models
+
+Based on the findings from my exploratory data analysis, I constructed three linear regression models to investigate the individual and combined relationships of poverty and household income with COVID-19 mortality.
+**Model 1: Poverty Only**
+
+$$
+Y_i = \beta_0 + \beta_1 X_{1i} + \epsilon_i
+$$
+
+**Model 2: Income Only**
+
+$$
+Y_i = \beta_0 + \beta_2 X_{2i} + \epsilon_i
+$$
+
+**Model 3: Poverty and Income**
+
+$$
+Y_i = \beta_0 + \beta_1 X_{1i} + \beta_2 X_{2i} + \epsilon_i
+$$
+
+where:
+
+- $Y_i$: Cumulative COVID-19 deaths per 100,000 residents in MODZCTA $i$.
+- $X_{1i}$: Poverty rate, expressed as a percentage.
+- $X_{2i}$: Household income proxy, expressed in units of $10,000.
+- $\beta_0$: Regression intercept.
+- $\beta_1, \beta_2$: Regression coefficients.
+- $\epsilon_i$: Random error term.
+
+By comparing these three models, I can examine how much variation in mortality each variable explains individually and whether including both variables improves the model.
+
+```{r}
+#| label: tbl-initial-models
+#| tbl-cap: "Comparison of Original-Scale Regression Models"
+
+# Model 1: Poverty only
+model_poverty <- lm(
+  mortality_rate ~ poverty_rate,
+  data = final_data
+)
+
+# Model 2: Income only
+model_income <- lm(
+  mortality_rate ~ income_10k,
+  data = final_data
+)
+
+# Model 3: Poverty and income
+model_both <- lm(
+  mortality_rate ~ poverty_rate + income_10k,
+  data = final_data
+)
+
+# Store the fitted models in a named list
+initial_models <- list(
+  "Poverty Only" = model_poverty,
+  "Income Only" = model_income,
+  "Poverty + Income" = model_both
+)
+
+# Generate fitted regression equations automatically
+create_equation <- function(model) {
+
+  coefficients <- coef(model)
+
+  intercept <- sprintf("%.3f", coefficients[1])
+
+  predictors <- names(coefficients)[-1]
+
+  variable_labels <- c(
+    poverty_rate = "X₁",
+    income_10k = "X₂"
+  )
+
+  terms <- paste0(
+    ifelse(coefficients[-1] >= 0, " + ", " − "),
+    sprintf("%.3f", abs(coefficients[-1])),
+    variable_labels[predictors]
+  )
+
+  paste0("Ŷ = ", intercept, paste0(terms, collapse = ""))
+}
+
+# Extract model performance statistics and fitted equations
+initial_model_results <- imap_dfr(
+  initial_models,
+  function(model, name) {
+    tibble(
+      Model = name,
+      Equation = create_equation(model),
+      R_squared = summary(model)$r.squared,
+      Adjusted_R2 = summary(model)$adj.r.squared,
+      RSE = sigma(model)
+    )
+  }
+)
+initial_model_results |>
+  gt() |>
+  cols_label(
+    Model = "Regression Model",
+    Equation = "Fitted Regression Equation",
+    R_squared = "R²",
+    Adjusted_R2 = "Adjusted R²",
+    RSE = "RSE"
+  ) |>
+  fmt_number(
+    columns = c(R_squared, Adjusted_R2),
+    decimals = 3
+  ) |>
+  fmt_number(
+    columns = RSE,
+    decimals = 2
+  ) |>
+  cols_align(
+    align = "left",
+    columns = Equation
+  ) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    table.font.size = px(14)
+  ) |>
+  tab_style(
+    style = cell_text(color = "white", weight = "bold"),
+    locations = cells_column_labels()
+  ) |>
+  tab_source_note(
+    source_note = "Sources: NYC Health and U.S. Census Bureau, 2020 ACS 5-year estimates."
+  ) |>
+  tab_source_note(
+    source_note = "Note: X₁ = poverty rate (%); X₂ = household income in units of $10,000."
+  ) |>
+  tab_source_note(
+    source_note = "Mortality is measured in cumulative deaths per 100,000 residents. RSE = Residual Standard Error."
+  )
+```
+When looking at @tbl-initial-models, the income only model explained  more variation in COVID-19 mortality than the poverty only model. Specifically, household income alone explained 37.4% of the variation in mortality, compared with only 8.2% for poverty alone. Including both variables further improved model fit, increasing the explained variation to 42.6% and reducing the residual standard error. These results suggest that household income had a stronger individual association with mortality than poverty, but combining both variables provided the best overall fit.
+
+## Regression Diagnostics
+
+Although the combined regression model explained more variation in COVID-19 mortality than the individual models, we now need to look at if it satisfies the assumptions of linear regression. Therefore, I examined the residuals of the combined model to evaluate linearity, normality, constant variance, and the presence of potentially influential observations.
+
+```{r}
+#| label: fig-original-diagnostics
+#| fig-cap: "Regression diagnostics for the original-scale model containing poverty and household income."
+#| fig-width: 10
+#| fig-height: 8
+
+# Display the four standard regression diagnostic plots
+old_par <- par(mfrow = c(2, 2))
+
+plot(
+  model_both,
+  which = c(1, 2, 3, 5),
+  col = "#494579",
+  pch = 19,
+  cex = 0.7
+)
+
+# Restore the original plotting settings
+par(old_par)
+```
+The diagnostic plots in @fig-original-diagnostics revealed several concerns regarding the combined regression model.The normal Q-Q plot showed deviations from the reference line in the upper tail, suggesting that the residuals were not normally distributed. The residuals versus fitted and scale-location plots also showed some concerns regarding linearity and constant variance. We can also see that the model produced negative fitted mortality rates, which is not meaningful in the context of this analysis. 
+
+## Multicollinearity
+
+Given the strong negative correlation between poverty and household income, I investigated multicollinearity using Variance Inflation Factor (VIF).
+
+$$
+VIF_j = \frac{1}{1-R_j^2}
+$$
+
+where $R_j^2$ represents the coefficient of determination obtained by doing regression on the explanatory variables with each other
+
+```{r}
+#| label: evaluate-multicollinearity
+#| results: hide
+
+# Calculate VIF for the combined regression model
+vif_results <- car::vif(model_both)
+```
+
+Both poverty and household income had a VIF of approximately `r round(vif_results["poverty_rate"], 2)`, which is below the threshold of concern which is 5. Although the two explanatory variables were strongly correlated, the VIF results did not indicate severe multicollinearity. Therefore, I decided to use both variables for further analysis.
+
+## Log Transformation
+
+Given the concerns identified in the regression diagnostic plots, I applied a  logarithmic transformation to the mortality rate. The purpose of this transformation was to reduce the influence of exceptionally large mortality values and improve the suitability of the linear regression model.
+
+$$
+\ln(Y_i) = \beta_0 + \beta_1 X_{1i} + \beta_2 X_{2i} + \epsilon_i
+$$
+The explanatory variables stay the same, while the response variable is now expressed as log.
+
+```{r}
+#| label: fig-log-diagnostics
+#| fig-cap: "Regression diagnostics following the natural logarithmic transformation of mortality."
+#| fig-width: 10
+#| fig-height: 8
+
+# Verify that mortality rates are positive before taking logs
+stopifnot(all(final_data$mortality_rate > 0))
+
+# Fit the log-transformed regression model
+model_log <- lm(
+  log(mortality_rate) ~ poverty_rate + income_10k,
+  data = final_data
+)
+
+# Evaluate the assumptions of the transformed model
+old_par <- par(mfrow = c(2, 2))
+
+plot(
+  model_log,
+  which = c(1, 2, 3, 5),
+  col = "#494579",
+  pch = 19,
+  cex = 0.7
+)
+
+# Restore original plotting settings
+par(old_par)
+```
+
+The fitted regression model following the natural logarithmic transformation is:
+
+$$
+\widehat{\ln(Y_i)} = 7.985 - 0.0312X_{1i} - 0.1684X_{2i}
+$$
+
+Compared to the original regression model, the diagnostic plots in @fig-log-diagnostics showed improvements in linearity and normality. However, there are still concerns regarding constant variance and potentially influential observations.
+
+The transformed model explained approximately 65.4% of the variation in log mortality, with both explanatory variables remaining statistically significant. Holding poverty constant, a $10,000 increase in household income was associated with approximately 15.5% lower fitted mortality.  Meanwhile, holding household income constant, a one percentage increase in poverty was associated with approximately 3.07% lower mortality. Although both variables were statistically significant, the negative poverty coefficient should be interpreted with caution.
+
+
+## Accounting for Borough Differences
+Given the differences in borough correlations observed in @tbl-borough-correlations, I constructed two additional regression models. The first incorporated borough as a categorical explanatory variable and the second introduced interaction terms.
+
+```{r}
+#| label: borough-regression-models
+
+# Allow the intercept to vary across boroughs
+model_borough <- lm(
+  log(mortality_rate) ~ poverty_rate + income_10k + borough,
+  data = final_data
+)
+
+# Allow both intercepts and slopes to vary across boroughs
+model_interaction <- lm(
+  log(mortality_rate) ~ 
+    (poverty_rate + income_10k) * borough,
+  data = final_data
+)
+```
+
+To determine whether the additional explanatory variables significantly improved model fit, I conducted partial F-tests comparing the nested regression models at a 5% significance level.
+
+```{r}
+#| label: tbl-partial-f-tests
+#| tbl-cap: "Partial F-Tests for Borough and Interaction Effects"
+
+# Compare nested regression models
+test_borough <- anova(model_log, model_borough)
+
+test_interaction <- anova(
+  model_borough,
+  model_interaction
+)
+
+# Combine test results
+partial_f_results <- tibble(
+  Comparison = c(
+    "Log vs. Borough",
+    "Borough vs. Interaction"
+  ),
+  Num_DF = c(
+    test_borough$Df[2],
+    test_interaction$Df[2]
+  ),
+  Den_DF = c(
+    test_borough$Res.Df[2],
+    test_interaction$Res.Df[2]
+  ),
+  F_statistic = c(
+    test_borough$F[2],
+    test_interaction$F[2]
+  ),
+  P_value = c(
+    test_borough$`Pr(>F)`[2],
+    test_interaction$`Pr(>F)`[2]
+  )
+) |>
+  mutate(
+    Decision = if_else(
+      P_value < 0.05,
+      "Reject H0",
+      "Fail to Reject H0"
+    )
+  )
+
+partial_f_results |>
+  gt() |>
+  cols_label(
+    Comparison = "Model Comparison",
+    Num_DF = "Numerator DF",
+    Den_DF = "Denominator DF",
+    F_statistic = "F-Statistic",
+    P_value = "P-Value"
+  ) |>
+  fmt_number(
+    columns = F_statistic,
+    decimals = 3
+  ) |>
+  fmt_number(
+    columns = P_value,
+    decimals = 4
+  ) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    table.font.size = px(14)
+  ) |>
+  tab_style(
+    style = cell_text(color = "white", weight = "bold"),
+    locations = cells_column_labels()
+  ) |>
+  tab_source_note(
+    source_note = "Note: Tests conducted at a 5% significance level."
+  ) |>
+  tab_source_note(
+    source_note = "Sources: NYC Health and U.S. Census Bureau, 2020 ACS 5-year estimates."
+  )
+```
+
+As shown in @tbl-partial-f-tests, neither the addition of borough indicators ($p = 0.3439$) nor interaction terms ($p = 0.6960$) significantly improved model fit at the 5% significance level. Therefore I favored the simpler log-transformed model containing only poverty and household income.
+
+
+## Model Comparison and Selection
+
+To summarize the regression analysis, I compared all six models using their coefficients of determination and adjusted coefficients of determination.
+```{r}
+#| label: tbl-final-model-comparison
+#| tbl-cap: "Comparison of All Candidate Regression Models"
+
+# Store all candidate regression models
+all_models <- list(
+  "Poverty Only" = model_poverty,
+  "Income Only" = model_income,
+  "Poverty + Income" = model_both,
+  "Log: Poverty + Income" = model_log,
+  "Log: Poverty + Income + Borough" = model_borough,
+  "Log: Borough Interactions" = model_interaction
+)
+
+# Extract model performance statistics
+model_comparison <- imap_dfr(
+  all_models,
+  function(model, name) {
+    tibble(
+      Model = name,
+      Parameters = length(coef(model)),
+      R_squared = summary(model)$r.squared,
+      Adjusted_R2 = summary(model)$adj.r.squared
+    )
+  }
+) |>
+  mutate(
+    Outcome = rep(
+      c("Original Mortality", "Log Mortality"),
+      each = 3
+    )
+  )
+
+# Create the final model comparison table
+model_comparison |>
+  gt(groupname_col = "Outcome") |>
+  cols_label(
+    Model = "Regression Model",
+    Parameters = "Parameters",
+    R_squared = "R²",
+    Adjusted_R2 = "Adjusted R²"
+  ) |>
+  fmt_number(
+    columns = c(R_squared, Adjusted_R2),
+    decimals = 3
+  ) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    row_group.background.color = "#E5E5E5",
+    table.font.size = px(14)
+  ) |>
+  tab_style(
+    style = cell_text(color = "white", weight = "bold"),
+    locations = cells_column_labels()
+  ) |>
+  tab_style(
+    style = cell_text(color = "black", weight = "bold"),
+    locations = cells_row_groups()
+  ) |>
+  tab_source_note(
+    source_note = "Sources: NYC Health and U.S. Census Bureau, 2020 ACS 5-year estimates."
+  ) 
+```
+
+When looking at the table, although including borough indicators and interaction terms increased R², neither provided a sufficient amount of improvement. Therefore, since the log transformation significantly improved our model, I selected the log-transformed model as the final one.
+
+```{r}
+#| label: tribeca-sensitivity
+
+# Ensure income is expressed in units of $10,000
+final_data <- final_data |>
+  mutate(income_10k = income / 10000)
+
+# Refit the selected model using the current dataset
+model_log <- lm(
+  log(mortality_rate) ~ poverty_rate + income_10k,
+  data = final_data
+)
+
+# Evaluate the effect of excluding TriBeCa
+model_without_10007 <- lm(
+  log(mortality_rate) ~ poverty_rate + income_10k,
+  data = final_data |>
+    filter(MODZCTA != "10007")
+)
+
+# Compare estimated regression coefficients
+sensitivity_comparison <- cbind(
+  Original = coef(model_log),
+  Without_TriBeCa = coef(model_without_10007)
+)
+
+sensitivity_comparison
+```
+As said earlier, I tested whether retaining TriBeCa influenced my findings, I refitted the Log modelexcluding MODZCTA 10007. The estimated income association changed from −15.50% to −16.49%, while the poverty association changed from −3.07% to −3.31%. Therefore,given these small differences, I did not exclude TriBeCa in the final model.
+
+# Overall Findings and Limitations
+
+To wrap everything up, my analysis found that household income had a stronger individual association with COVID-19 mortality than poverty across NYC MODZCTAs. In my selected log regression model, a $10,000 increase in household income was associated with  15.50% lower  mortality, holding poverty constant. On the hand, poverty initially had a positive association with mortality, but this relationship became negative after accounting for household income.
+
+One limitation of my analysis was the difficulty of separating the individual associations of poverty and household income, given their strong negative correlation. Additionally, the household income estimates were not actual MODZCTA median household incomes. Although the log transformation improved certain regression diagnostics, there were still concerns about constant variance and normality.
+
+To answer our overarching question, my findings suggest that socioeconomic conditions, particularly household income, were important factors in COVID-19 mortality across NYC. 
+
