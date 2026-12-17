@@ -1580,7 +1580,17 @@ One limitation of my analysis was the difficulty of separating the individual as
 
 To answer our overarching question, my findings suggest that socioeconomic conditions, particularly household income, were important factors in COVID-19 mortality across NYC. 
 
+# References
 
+- NYC Department of Health and Mental Hygiene.
+  [NYC COVID-19 Data](https://github.com/nychealth/coronavirus-data).
+
+- U.S. Census Bureau.
+  [2020 American Community Survey (ACS) 5-Year Estimates](https://www.census.gov/programs-surveys/acs/news/data-releases/2020/release.html).
+
+- NYC Department of Health and Mental Hygiene.
+  [MODZCTA Geographic Boundaries and Crosswalk](https://github.com/nychealth/coronavirus-data/tree/master/Geography-resources).
+  
 
 ::: {.callout-note title="AI Usage Statement" collapse="true"}
 
