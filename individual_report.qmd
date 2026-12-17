@@ -6,6 +6,7 @@ format:
   html:
     toc: true
     toc-depth: 3
+    number-sections: true
     code-fold: true
     code-summary: "Show Code"
     code-tools: true
@@ -14,10 +15,18 @@ execute:
   warning: false
   message: false
 ---
+::: {.callout-note}
+## Where this fits
 
+This report answers **Specific Question 2 (SQ2)** of our team project, 
+focusing on the relationship between socioeconomic conditions and 
+COVID-19 mortality across NYC. Our team's [summary report](https://e2gar.github.io/STA9750-2026-FALL/summary_report.html) 
+combines these findings with the other specific questions to answer 
+our overarching question.
+:::
 # Introduction
 ## Background and Motivation
-New York City was one of the areas most severely affected by COVID-19, but the impact was not experienced equally across neighborhoods. Understanding why this was the case may help identify vulnerable communities during future public health emergencies. This is why I hope my findings and analysis will hwlp accomplish.
+New York City was one of the areas most severely affected by COVID-19, but the impact was not experienced equally across neighborhoods. Understanding why this was the case may help identify vulnerable communities during future public health emergencies. This is why I hope my findings and analysis will help accomplish.
 
 ## Overarching Question
 
@@ -28,7 +37,7 @@ To answer this question, I, along with Edgar, Leonard, and Justin, tried to focu
 ## Specific Question 02
 **How strongly were poverty and median household income associated with COVID-19 mortality?**
 
-To fulfill my part in answering the overarching question, my  individual analysis focuses on the socioeconomic part of our overarching question. Using data from the NYC Department of Health and Mental Hygiene and the U.S. Census Bureau, I examined the relationships between poverty, household income, and COVID-19 mortality across NYC neighborhoods.To examine what was happening, I conducted exploratory analysis, created geographic visualizations, and regression modeling. 
+To fulfill my part in answering the overarching question, my individual analysis focuses on the socioeconomic part of our overarching question. Using data from the NYC Department of Health and Mental Hygiene and the U.S. Census Bureau, I examined the relationships between poverty, household income, and COVID-19 mortality across NYC neighborhoods. To examine what was happening, I conducted exploratory analysis, created geographic visualizations, and regression modeling. 
 
 # Data Acquisition
 
@@ -109,13 +118,34 @@ census_variables <- tribble(
   "Population below poverty level", "B17001_002",
   "Numerator of the poverty rate"
 )
-
 census_variables |>
   gt() |>
   cols_label(
     Variable = "ACS Variable",
     Code = "Census Code",
     Purpose = "Role in Analysis"
+  ) |>
+  tab_options(
+    column_labels.background.color = "#494579",
+    table.font.size = px(14),
+    table.background.color = "white",
+    row.striping.background_color = "#EEE9F8",
+    source_notes.font.size = px(12)
+  ) |>
+  opt_row_striping() |>
+  tab_style(
+    style = cell_text(
+      color = "white",
+      weight = "bold"
+    ),
+    locations = cells_column_labels()
+  ) |>
+  tab_style(
+    style = cell_text(
+      color = "#494579",
+      weight = "bold"
+    ),
+    locations = cells_body(columns = Code)
   ) |>
   tab_source_note(
     source_note = "Source: U.S. Census Bureau, 2020 ACS 5-year estimates."
@@ -125,7 +155,7 @@ census_variables |>
 ## Geographic Boundaries and Crosswalk
 
 
-One of the main challenges of combining the two datasets is their use of different geographic boundaries. Therefore, I obtained a [geographic crosswalk and boundary file](https://github.com/nychealth/coronavirus-data/tree/master/Geography-resources) from NYC Health. The crosswalk matches ZCTAs to MODZCTAs, while the GeoJSON file provides boundaries for geographic visualizations. All datasets were acquired  from their original sources, allowing the analysis to be reproduced without downloading or modifying the original files, so you can run them as well.
+One of the main challenges of combining the two datasets is their use of different geographic boundaries. Therefore, I obtained a [geographic crosswalk and boundary file](https://github.com/nychealth/coronavirus-data/tree/master/Geography-resources) from NYC Health. The crosswalk matches ZCTAs to MODZCTAs, while the GeoJSON file provides boundaries for geographic visualizations. 
 
 ```{r}
 #| label: acquire-geographic-data
@@ -385,7 +415,7 @@ matching_quality <- census_nyc |>
     match_percentage = 100 * mean(!is.na(NAME))
   )
 ```
-After doing the left join, all `r matching_quality$total_ZCTAs` ZCTAs identified in the crosswalk were successfully matched to the Census dataset, meaning that `r matching_quality$match_percentage`% of the ZCTA in the census datset found their respective MODZCTA. Our next stop is to calculate poverty rates and households income for these MODZCTA's. 
+After doing the left join, all `r matching_quality$total_ZCTAs` ZCTAs identified in the crosswalk were successfully matched to the Census dataset, meaning that `r matching_quality$match_percentage`% of the ZCTA in the census dataset found their respective MODZCTA. Our next stop is to calculate poverty rates and households income for these MODZCTA's. 
 
 
 ## Constructing Socioeconomic Variables
@@ -401,7 +431,7 @@ $$
 \times 100
 $$
 
-In the numerator, we have $P_i$, which represents the population living below the poverty level in ZCTA $i$. In the denominator, $N_i$ represents the population for whom poverty status was determined (including individuals both below and at or above the poverty level),and $k$ represents the number of ZCTAs within a MODZCTA.
+In the numerator, we have $P_i$, which represents the population living below the poverty level in ZCTA $i$. In the denominator, $N_i$ represents the population for whom poverty status was determined (including individuals both below and at or above the poverty level), and $k$ represents the number of ZCTAs within a MODZCTA.
 
 **Household Income**
 
@@ -886,7 +916,7 @@ girafe(
 )
 ```
 
-As shown in @fig-geographic-patterns, the three maps suggest that COVID-19 mortality was not distributed evenly across New York City. Neighborhoods with higher poverty rates and lower household incomes had a higher mortality rate per 100k. In contrast, lower poverty and higher income neighborhoods had lower mortality rates. These visual patterns provide initial evidence that socioeconomic conditions may be associated with the geographical differences in COVID-19 mortality.
+As shown in @fig-geographic-patterns, the three maps suggest that COVID-19 mortality was not distributed evenly across New York City. Neighborhoods with higher poverty rates and lower household incomes had a higher mortality rate per 100K. In contrast, lower poverty and higher income neighborhoods had lower mortality rates. These visual patterns provide initial evidence that socioeconomic conditions may be associated with the geographical differences in COVID-19 mortality.
 
 ## Relationships Between Socioeconomic Variables
 
@@ -1031,7 +1061,7 @@ girafe(
 
 As shown in @fig-socioeconomic-relationships, poverty had a weak positive relationship with COVID-19 mortality ($r = 0.286$), while household income had a stronger negative relationship ($r = -0.612$). This suggests that household income may be a stronger predictor of mortality than poverty.
 
-Additionally, poverty and household income had a strong negative correlation ($r = -0.724$). T  his is concerning as it signifies potential multicollinearity. Given these findings, I decided to examine both variables individually and jointly through regression analysis to better understand their relationship with COVID-19 mortality.
+Additionally, poverty and household income had a strong negative correlation ($r = -0.724$). This is concerning as it signifies potential multicollinearity. Given these findings, I decided to examine both variables individually and jointly through regression analysis to better understand their relationship with COVID-19 mortality.
 
 ## Borough-Level Differences
 
@@ -1109,6 +1139,7 @@ However, the Bronx stood out as the only borough where both correlations were in
 ## Initial Regression Models
 
 Based on the findings from my exploratory data analysis, I constructed three linear regression models to investigate the individual and combined relationships of poverty and household income with COVID-19 mortality.
+
 **Model 1: Poverty Only**
 
 $$
@@ -1272,7 +1303,7 @@ The diagnostic plots in @fig-original-diagnostics revealed several concerns rega
 
 ## Multicollinearity
 
-Given the strong negative correlation between poverty and household income, I investigated multicollinearity using the variance inflation factor (VIF).
+Since I decided to group these variables into one model and given the strong negative correlation between poverty and household income, I investigated multicollinearity using the variance inflation factor (VIF).
 
 $$
 VIF_j = \frac{1}{1-R_j^2}
@@ -1288,7 +1319,7 @@ where $R_j^2$ represents the coefficient of determination obtained by regressing
 vif_results <- car::vif(model_both)
 ```
 
-Both poverty and household income had a VIF of approximately `r round(vif_results["poverty_rate"], 2)`, which is below the threshold of concern of 5. Although the two explanatory variables were strongly correlated, the VIF results did not indicate severe multicollinearity. Therefore, I decided to use both variables for further analysis.
+Both poverty and household income had a VIF of approximately `r round(vif_results["poverty_rate"], 2)`, which is below the threshold of concern of 5. Although the two explanatory variables were strongly correlated, the VIF results did not indicate severe multicollinearity. Therefore, I decided to continue to use both variables in my regression model.
 
 ## Log Transformation
 
@@ -1360,7 +1391,7 @@ model_interaction <- lm(
 )
 ```
 
-To determine whether the additional explanatory variables significantly improved model fit, I conducted partial F-tests comparing the nested regression models at a 5% significance level.
+To determine whether the additional explanatory variables significantly improved model fit, I conducted partial F-tests comparing the egression models at a 5% significance level.
 
 ```{r}
 #| label: tbl-partial-f-tests
@@ -1507,7 +1538,9 @@ model_comparison |>
     source_note = "Sources: NYC Health and U.S. Census Bureau, 2020 ACS 5-year estimates."
   ) 
 ```
-Although including borough indicators and interaction terms increased R², neither provided a sufficient amount of improvement.
+Although including borough indicators and interaction terms increased R², neither provided a sufficient amount of improvement to justify its complexity.
+
+## Sensitivity Analysis
 
 ```{r}
 #| label: tribeca-sensitivity
@@ -1537,14 +1570,20 @@ sensitivity_comparison <- cbind(
 
 sensitivity_comparison
 ```
-As said earlier, I tested whether retaining TriBeCa influenced my findings. I refitted the log model excluding MODZCTA 10007. The estimated income association changed from −15.50% to −16.49%, while the poverty association changed from −3.07% to −3.31%. Therefore, given these small differences, I did not exclude TriBeCa from the final model.
+As said earlier, I tested whether retaining TriBeCa influenced my findings. I refitted the final log model excluding MODZCTA 10007. The estimated income association changed from −15.50% to −16.49%, while the poverty association changed from −3.07% to −3.31%. Therefore, given these small differences, I did not exclude TriBeCa from the final model.
 
 # Overall Findings and Limitations
 
 To wrap everything up, my analysis found that household income had a stronger individual association with COVID-19 mortality than poverty across NYC MODZCTAs. In my selected log regression model, a $10,000 increase in household income was associated with  15.50% lower  mortality, holding poverty constant. On the other hand, poverty initially had a positive association with mortality, but this relationship became negative after accounting for household income.
 
-One limitation of my analysis was the difficulty of separating the individual associations of poverty and household income, given their strong negative correlation. Additionally, the household income estimates were not actual MODZCTA median household incomes. Although the log transformation improved certain regression diagnostics, there were still concerns about constant variance and normality.
+One limitation of my analysis was the difficulty of separating the individual associations of poverty and household income, given their strong negative correlation. Additionally, the household income estimates were not actual MODZCTA median household incomes. Finally,although the log transformation improved certain regression diagnostics, there were still concerns about constant variance and normality.
 
 To answer our overarching question, my findings suggest that socioeconomic conditions, particularly household income, were important factors in COVID-19 mortality across NYC. 
 
-NEWS
+
+
+::: {.callout-note title="AI Usage Statement" collapse="true"}
+
+ChatGPT was used to assist with R code, including data acquisition, table formatting, and website design. It was also used to troubleshoot errors. The analysis, interpretation of tables, and any sort of writing were written by me.
+
+:::
