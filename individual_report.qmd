@@ -2,6 +2,7 @@
 title: "Socioeconomic Disparities in COVID-19 Mortality Across NYC"
 subtitle: "STA 9750 Final Individual Report"
 author: "Jeffrey Flores"
+date: "12-17-2026"
 format:
   html:
     toc: true
